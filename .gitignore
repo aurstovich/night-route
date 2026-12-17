@@ -1,0 +1,18 @@
+# Godot: кэш редактора и импорта
+.godot/
+*.tmp
+
+# Python: кэш
+__pycache__/
+*.pyc
+
+# Собранная игра весит ~116 МБ и приложена к GitHub Releases, а не к репозиторию
+build/NightRoute.exe
+build/NightRoute.pck
+build/*.log
+
+# Рабочие (отладочные) кадры — в репозиторий идёт только подборка build/screenshots
+build/shots/
+
+# Служебные файлы локального окружения (загружаются Silero TTS)
+latest_silero_models.yml

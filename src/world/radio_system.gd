@@ -1,0 +1,259 @@
+class_name RadioSystem
+extends Node
+## Автомагнитола «Ночного рейса» в духе России 2000-х: четыре положения переключателя.
+##   0 — FM 88.4 «Заря»     : поп-музыка 2000-х, ведущая Алина, джинглы, реклама магазина «Продукты»
+##   1 — FM 103.7 «Дорога»  : дорожная волна, шансон, ведущий, шиномонтаж «Колесо», сводка с переезда
+##   2 — служебная волна    : диспетчер (приоритетные вызовы перебивают эфир)
+##   3 — 96.6 «Пустая частота»: шум, гудение несущей, обрывки чисел
+## Эфиры станций — готовые зацикленные записи; диспетчер и незнакомец идут через очередь реплик.
+
+signal subtitle_requested(speaker: String, text: String, duration: float)
+signal toast_requested(text: String)
+
+const WAVE_LABELS: Array[String] = [
+	"FM 88.4  «ЗАРЯ»",
+	"FM 103.7  «ДОРОГА»",
+	"СЛУЖЕБНАЯ ВОЛНА",
+	"96.6  ПУСТАЯ ЧАСТОТА",
+]
+const WAVE_KEYS: Array[String] = ["zarya", "doroga", "sluzhba", "shum"]
+const DISPATCH_SPEAKER := "РАЦИЯ · ДИСПЕТЧЕР"
+const START_WAVE := 2
+const BROADCAST_VOLUME_DB := -5.0
+const EMPTY_VOLUME_DB := -4.0
+
+var wave := START_WAVE
+var powered := false
+var interference_target := 0.0
+
+var _interference := 0.0
+var _duck := 0.0
+var _duck_target := 0.0
+var _queue: Array[Dictionary] = []
+var _worker_active := false
+var _run_active := false
+var _wave_seconds := {"zarya": 0.0, "doroga": 0.0, "sluzhba": 0.0, "shum": 0.0}
+
+var _zarya_player: AudioStreamPlayer
+var _doroga_player: AudioStreamPlayer
+var _empty_player: AudioStreamPlayer
+var _static_player: AudioStreamPlayer
+var _voice_player: AudioStreamPlayer
+var _beep_player: AudioStreamPlayer
+var _tune_player: AudioStreamPlayer
+var _beep_stream: AudioStream
+
+
+func _ready() -> void:
+	name = "RadioSystem"
+	_zarya_player = _make("ZaryaBroadcast", "Music", AudioLib.music("radio_zarya.ogg", true))
+	_doroga_player = _make("DorogaBroadcast", "Music", AudioLib.music("radio_doroga.ogg", true))
+	_empty_player = _make("EmptyFrequency", "SFX", AudioLib.music("radio_empty.ogg", true))
+	_static_player = _make("StaticPlayer", "SFX", AudioLib.sfx("radio_static_loop.wav", true))
+	_voice_player = _make("VoicePlayer", "SFX", null)
+	_beep_player = _make("BeepPlayer", "SFX", null)
+	_tune_player = _make("TunePlayer", "SFX", null)
+	_beep_stream = AudioLib.sfx("roger_beep.wav")
+	_beep_player.stream = _beep_stream
+	_tune_player.stream = AudioLib.sfx("radio_tune.wav")
+	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
+		if p != null:
+			p.volume_db = -60.0
+
+
+func _make(node_name: String, bus: String, stream: AudioStream) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.name = node_name
+	p.bus = bus
+	p.stream = stream
+	add_child(p)
+	p.add_to_group("pausable_audio")
+	return p
+
+
+# ================================================================ УПРАВЛЕНИЕ
+func start_run() -> void:
+	wave = START_WAVE
+	powered = false
+	_run_active = true
+	_queue.clear()
+	_duck = 0.0
+	_duck_target = 0.0
+	_interference = 0.0
+	interference_target = 0.0
+	_wave_seconds = {"zarya": 0.0, "doroga": 0.0, "sluzhba": 0.0, "shum": 0.0}
+	if _voice_player != null:
+		_voice_player.stop()
+	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
+		if p != null:
+			p.stop()
+			p.volume_db = -60.0
+
+
+func quiet() -> void:
+	powered = false
+	_run_active = false
+	interference_target = 0.0
+	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
+		if p != null:
+			p.stop()
+			p.volume_db = -60.0
+
+
+func set_powered(on: bool) -> void:
+	powered = on
+
+
+func set_interference(value: float) -> void:
+	interference_target = clampf(value, 0.0, 1.0)
+
+
+func cycle_wave() -> void:
+	## Порядок переключения: служебная → пустая частота → «Заря» → «Дорога» → служебная…
+	set_wave((wave + 1) % WAVE_KEYS.size())
+
+
+func set_wave(w: int) -> void:
+	var nw := clampi(w, 0, WAVE_KEYS.size() - 1)
+	if nw == wave:
+		return
+	wave = nw
+	if _tune_player != null and _tune_player.stream != null:
+		_tune_player.play()
+	toast_requested.emit(WAVE_LABELS[wave])
+
+
+func get_wave_stats() -> Dictionary:
+	return _wave_seconds.duplicate()
+
+
+func favorite_wave_key() -> String:
+	var best := "zarya"
+	var best_v := -1.0
+	for k in WAVE_KEYS:
+		var v: float = _wave_seconds.get(k, 0.0)
+		if v > best_v:
+			best_v = v
+			best = k
+	return best
+
+
+# ================================================================ ОЧЕРЕДЬ РЕПЛИК
+func request_dispatch(key: String, text: String) -> void:
+	_queue.append({"type": "dispatch", "key": key, "text": text, "gap": 0.0})
+	_process_queue()
+
+
+func request_voice(key: String, speaker: String, text: String, gap_before: float = 0.45) -> void:
+	_queue.append({"type": "voice", "key": key, "speaker": speaker, "text": text, "gap": gap_before})
+	_process_queue()
+
+
+func wait_voices_done() -> void:
+	await get_tree().process_frame
+	while (_worker_active or not _queue.is_empty()) and is_inside_tree():
+		await get_tree().process_frame
+	if is_inside_tree():
+		await get_tree().create_timer(0.15, false).timeout
+
+
+func _process_queue() -> void:
+	if _worker_active:
+		return
+	_worker_active = true
+	while not _queue.is_empty() and is_inside_tree():
+		var job: Dictionary = _queue.pop_front()
+		await _execute_job(job)
+	_worker_active = false
+
+
+func _execute_job(job: Dictionary) -> void:
+	var kind: String = job["type"]
+	var gap: float = float(job.get("gap", 0.0))
+	if gap > 0.0 and is_inside_tree():
+		await get_tree().create_timer(gap, false).timeout
+	if not is_inside_tree():
+		return
+	match kind:
+		"dispatch":
+			var stream := AudioLib.voice(str(job["key"]) + ".wav")
+			var text: String = job["text"]
+			var fallback := maxf(2.8, text.length() * 0.062)
+			var dur: float = stream.get_length() if stream != null else fallback
+			_duck_target = 1.0
+			if stream != null and _voice_player != null:
+				_voice_player.stream = stream
+				_voice_player.play()
+			subtitle_requested.emit(DISPATCH_SPEAKER, text, maxf(dur + 0.9, text.length() * 0.072 + 0.9))
+			await get_tree().create_timer(dur + 0.08, false).timeout
+			if not is_inside_tree():
+				return
+			if _beep_player != null and _beep_stream != null:
+				_beep_player.play()
+			await get_tree().create_timer(0.3, false).timeout
+			_duck_target = 0.0
+		"voice":
+			var stream := AudioLib.voice(str(job["key"]) + ".wav")
+			var text: String = job["text"]
+			var fallback := maxf(2.4, text.length() * 0.068)
+			var dur: float = stream.get_length() if stream != null else fallback
+			_duck_target = 1.0
+			if stream != null and _voice_player != null:
+				_voice_player.stream = stream
+				_voice_player.play()
+			subtitle_requested.emit(str(job["speaker"]), text, maxf(maxf(dur + 0.75, 2.6), text.length() * 0.075 + 0.8))
+			await get_tree().create_timer(dur + 0.08, false).timeout
+			if not is_inside_tree():
+				return
+			_duck_target = 0.0
+
+
+# ================================================================ ЭФИР
+func _process(delta: float) -> void:
+	_interference = move_toward(_interference, interference_target, delta * 1.5)
+	_duck = move_toward(_duck, _duck_target, delta * (7.0 if _duck_target > _duck else 3.0))
+	if _run_active and powered:
+		_wave_seconds[WAVE_KEYS[wave]] += delta
+
+	var t := Time.get_ticks_msec() * 0.001
+	# Два музыкальных эфира: играют «в фоне», слышен только выбранный.
+	var items := [[_zarya_player, 0], [_doroga_player, 1]]
+	for item in items:
+		var p: AudioStreamPlayer = item[0]
+		var idx: int = item[1]
+		if p == null or p.stream == null:
+			continue
+		var target := -60.0
+		if powered and wave == idx:
+			target = BROADCAST_VOLUME_DB - _duck * 16.0 - _interference * 34.0
+		p.volume_db = lerpf(p.volume_db, target, 1.0 - exp(-3.2 * delta))
+		p.pitch_scale = 1.0 + sin(t * 9.3 + float(idx) * 1.7) * 0.028 * _interference
+		if powered:
+			if not p.playing:
+				p.play()
+		elif p.playing and p.volume_db < -52.0:
+			p.stop()
+
+	# 96.6 — пустая частота (шум, несущая, обрывки чисел)
+	if _empty_player != null and _empty_player.stream != null:
+		var etarget := -60.0
+		if powered and wave == 3:
+			etarget = EMPTY_VOLUME_DB - _duck * 22.0 - _interference * 20.0
+		_empty_player.volume_db = lerpf(_empty_player.volume_db, etarget, 1.0 - exp(-3.0 * delta))
+		if powered:
+			if not _empty_player.playing:
+				_empty_player.play()
+		elif _empty_player.playing and _empty_player.volume_db < -52.0:
+			_empty_player.stop()
+
+	# Шум помех: фон на служебной волне и «глушение» эфира на переезде
+	if _static_player != null and _static_player.stream != null:
+		var static_target := -60.0
+		if powered and wave == 2:
+			static_target = -27.0
+		static_target = maxf(static_target, lerpf(-60.0, -12.0, _interference))
+		_static_player.volume_db = lerpf(_static_player.volume_db, static_target, 1.0 - exp(-4.5 * delta))
+		if static_target > -52.0 and not _static_player.playing:
+			_static_player.play()
+		elif _static_player.playing and static_target <= -52.0 and _static_player.volume_db < -50.0:
+			_static_player.stop()

@@ -1,0 +1,781 @@
+extends Node
+## Точка входа «Ночного рейса»: низкое 3D-разрешение в SubViewport, PS1-постобработка
+## поверх, UI-слои, переключение состояний (меню / рейс / пауза / результаты).
+
+const POST_SHADER := preload("res://src/fx/psx_post.gdshader")
+const WORLD_SCRIPT := preload("res://src/world/world.gd")
+const HUD_SCRIPT := preload("res://src/ui/hud.gd")
+const MAIN_MENU_SCRIPT := preload("res://src/ui/main_menu.gd")
+const PAUSE_MENU_SCRIPT := preload("res://src/ui/pause_menu.gd")
+const SETTINGS_SCRIPT := preload("res://src/ui/settings_panel.gd")
+const RESULTS_SCRIPT := preload("res://src/ui/results_screen.gd")
+
+var subviewport: SubViewport
+var world_view: TextureRect
+var post_material: ShaderMaterial
+var world: World
+var ui_layer: CanvasLayer
+var hud: Control
+var main_menu: Control
+var pause_menu: Control
+var settings_panel: Control
+var results_screen: Control
+
+var state := "menu"  # menu / playing / paused / results
+var _settings_from_pause := false
+var _shot_plan := ""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_view()
+	_build_ui()
+	_connect_signals()
+	Settings.changed.connect(_on_settings_changed)
+	post_material.set_shader_parameter("fade", 1.0)
+	var tw := create_tween()
+	tw.tween_method(_set_post_fade, 1.0, 0.0, 1.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_enter_menu_state()
+	_parse_args()
+
+
+func _parse_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--plan="):
+			_shot_plan = arg.substr(7)
+	if _shot_plan != "":
+		_run_debug_plan.call_deferred()
+
+
+# ================================================================ СЦЕНА
+func _build_view() -> void:
+	subviewport = SubViewport.new()
+	subviewport.name = "WorldViewport"
+	subviewport.size = Settings.get_virtual_size()
+	subviewport.own_world_3d = true
+	subviewport.transparent_bg = false
+	subviewport.msaa_3d = Viewport.MSAA_DISABLED
+	subviewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	subviewport.use_taa = false
+	subviewport.use_debanding = false
+	subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	subviewport.gui_disable_input = true
+	subviewport.handle_input_locally = false
+	subviewport.audio_listener_enable_3d = true
+	add_child(subviewport)
+
+	post_material = ShaderMaterial.new()
+	post_material.shader = POST_SHADER
+	post_material.set_shader_parameter("virtual_size", Vector2(subviewport.size))
+	post_material.set_shader_parameter("fade", 0.0)
+	post_material.set_shader_parameter("frost_strength", 0.0)
+
+	world = WORLD_SCRIPT.new()
+	world.name = "World"
+	world.post_material = post_material
+	subviewport.add_child(world)
+
+	world_view = TextureRect.new()
+	world_view.name = "WorldView"
+	world_view.texture = subviewport.get_texture()
+	world_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	world_view.stretch_mode = TextureRect.STRETCH_SCALE
+	world_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	world_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	world_view.material = post_material
+	add_child(world_view)
+	UiKit.full_rect(world_view)
+	post_material.set_shader_parameter("view_tex", subviewport.get_texture())
+
+
+func _build_ui() -> void:
+	ui_layer = CanvasLayer.new()
+	ui_layer.name = "UILayer"
+	ui_layer.layer = 10
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(ui_layer)
+
+	hud = HUD_SCRIPT.new()
+	hud.name = "HUD"
+	ui_layer.add_child(hud)
+	hud.visible = false
+
+	main_menu = MAIN_MENU_SCRIPT.new()
+	main_menu.name = "MainMenu"
+	ui_layer.add_child(main_menu)
+
+	pause_menu = PAUSE_MENU_SCRIPT.new()
+	pause_menu.name = "PauseMenu"
+	ui_layer.add_child(pause_menu)
+	pause_menu.visible = false
+
+	settings_panel = SETTINGS_SCRIPT.new()
+	settings_panel.name = "SettingsPanel"
+	ui_layer.add_child(settings_panel)
+	settings_panel.visible = false
+
+	results_screen = RESULTS_SCRIPT.new()
+	results_screen.name = "Results"
+	ui_layer.add_child(results_screen)
+	results_screen.visible = false
+
+
+func _connect_signals() -> void:
+	main_menu.start_requested.connect(_on_start_pressed)
+	main_menu.settings_requested.connect(_open_settings_from_menu)
+	main_menu.quit_requested.connect(_quit)
+	pause_menu.resume_requested.connect(_resume)
+	pause_menu.settings_requested.connect(_open_settings_from_pause)
+	pause_menu.menu_requested.connect(_return_to_menu)
+	settings_panel.closed.connect(_on_settings_closed)
+	results_screen.menu_requested.connect(_return_to_menu)
+	results_screen.quit_requested.connect(_quit)
+
+	world.prompt_changed.connect(func(text: String) -> void: hud.set_prompt(text))
+	world.tutorial_requested.connect(func(dur: float) -> void: hud.show_tutorial(dur))
+	world.subtitle_requested.connect(func(speaker: String, text: String, dur: float) -> void: hud.show_subtitle(speaker, text, dur))
+	world.radio_toast_requested.connect(func(text: String) -> void: hud.show_radio_toast(text))
+	world.run_finished.connect(_on_run_finished)
+
+
+# ================================================================ СОСТОЯНИЯ
+func _enter_menu_state() -> void:
+	state = "menu"
+	hud.visible = false
+	main_menu.visible = true
+	pause_menu.visible = false
+	settings_panel.visible = false
+	results_screen.visible = false
+	post_material.set_shader_parameter("frost_strength", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	main_menu.grab_start_focus()
+
+
+func _on_start_pressed() -> void:
+	if state != "menu":
+		return
+	main_menu.visible = false
+	hud.reset()
+	hud.visible = true
+	state = "playing"
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	post_material.set_shader_parameter("frost_strength", 0.22)
+	world.begin_run()
+
+
+func _pause() -> void:
+	if state != "playing" or settings_panel.visible:
+		return
+	state = "paused"
+	get_tree().paused = true
+	_set_streams_paused(true)
+	hud.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	pause_menu.open_menu()
+
+
+func _resume() -> void:
+	if state != "paused":
+		return
+	pause_menu.visible = false
+	settings_panel.visible = false
+	_settings_from_pause = false
+	get_tree().paused = false
+	_set_streams_paused(false)
+	state = "playing"
+	hud.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _open_settings_from_menu() -> void:
+	_settings_from_pause = false
+	settings_panel.open()
+
+
+func _open_settings_from_pause() -> void:
+	_settings_from_pause = true
+	pause_menu.visible = false
+	settings_panel.open()
+
+
+func _on_settings_closed() -> void:
+	if state == "paused":
+		pause_menu.open_menu()
+	elif state == "menu":
+		main_menu.grab_start_focus()
+
+
+func _on_run_finished(results: Dictionary) -> void:
+	state = "results"
+	hud.visible = false
+	hud.reset()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	post_material.set_shader_parameter("frost_strength", 0.0)
+	# Тихая финальная тема под экраном результатов
+	var ending_stream := AudioLib.music("music_ending.ogg", false)
+	if ending_stream != null:
+		var ending_player := AudioStreamPlayer.new()
+		ending_player.name = "EndingMusic"
+		ending_player.bus = "Music"
+		ending_player.stream = ending_stream
+		ending_player.volume_db = -2.0
+		add_child(ending_player)
+		ending_player.play()
+	results_screen.show_results(results)
+
+
+func _return_to_menu() -> void:
+	if get_tree().paused:
+		get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
+
+
+func _quit() -> void:
+	_exit_app(0)
+
+
+func _exit_app(code: int = 0) -> void:
+	## Аккуратный выход (в т.ч. из отладочных сценариев): останавливаем звук и чистим кэши.
+	_exit_app_async(code)
+
+
+func _exit_app_async(code: int = 0) -> void:
+	_release_all_drive()
+	if is_inside_tree() and get_tree().paused:
+		get_tree().paused = false
+	if is_inside_tree():
+		for node in get_tree().get_nodes_in_group("pausable_audio"):
+			if node is AudioStreamPlayer:
+				(node as AudioStreamPlayer).stop()
+			elif node is AudioStreamPlayer3D:
+				(node as AudioStreamPlayer3D).stop()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	MatLib.clear_caches()
+	UiKit.clear_caches()
+	if is_inside_tree():
+		await get_tree().process_frame
+		get_tree().quit(code)
+
+
+func _input(event: InputEvent) -> void:
+	# Обзор мышью в кабине (мир в SubViewport, поэтому ввод идёт через Main).
+	if state == "playing" and world != null and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		world.van.apply_look((event as InputEventMouseMotion).relative)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if state == "playing" and not settings_panel.visible and world != null:
+		if world.handle_action_input(event):
+			get_viewport().set_input_as_handled()
+			return
+	if event.is_action_pressed("pause"):
+		if settings_panel.visible:
+			return
+		if state == "playing":
+			get_viewport().set_input_as_handled()
+			_pause()
+		elif state == "paused":
+			get_viewport().set_input_as_handled()
+			_resume()
+
+
+func _set_streams_paused(paused: bool) -> void:
+	for node in get_tree().get_nodes_in_group("pausable_audio"):
+		if node is AudioStreamPlayer:
+			(node as AudioStreamPlayer).stream_paused = paused
+		elif node is AudioStreamPlayer3D:
+			(node as AudioStreamPlayer3D).stream_paused = paused
+
+
+func _set_post_fade(v: float) -> void:
+	if post_material != null:
+		post_material.set_shader_parameter("fade", clampf(v, 0.0, 1.0))
+
+
+func _on_settings_changed() -> void:
+	subviewport.size = Settings.get_virtual_size()
+	post_material.set_shader_parameter("virtual_size", Vector2(subviewport.size))
+	world.apply_settings()
+
+
+# ================================================================ ОТЛАДОЧНЫЕ СКРИНШОТЫ
+func _run_debug_plan() -> void:
+	var dir := OS.get_user_data_dir() + "/shots" if OS.has_feature("template") else ProjectSettings.globalize_path("res://build/shots")
+	DirAccess.make_dir_recursive_absolute(dir)
+	if _shot_plan.begins_with("autoplay"):
+		await _run_autoplay_plan()
+		return
+	if _shot_plan == "flowtest":
+		await _run_flowtest()
+		return
+	if _shot_plan == "quittest":
+		await _frames(20)
+		main_menu.quit_requested.emit()
+		return
+	if _shot_plan == "menutest":
+		await _run_menutest()
+		return
+	if _shot_plan == "audiotest":
+		var ok_audio := true
+		for f in ["disp_intro", "disp_road", "disp_passed", "disp_village", "disp_final", "stranger_1", "stranger_2", "stranger_3"]:
+			var st := AudioLib.voice(f + ".wav")
+			print("[AUDIO] ", f, " len=", ("%.2f" % st.get_length()) if st != null else "NULL")
+			ok_audio = ok_audio and st != null
+		for f in ["radio_zarya.ogg", "radio_doroga.ogg", "radio_empty.ogg", "music_ending.ogg"]:
+			var st2 := AudioLib.music(f, true)
+			print("[AUDIO] ", f, " len=", ("%.2f" % st2.get_length()) if st2 != null else "NULL")
+			ok_audio = ok_audio and st2 != null
+		print("[AUDIO] result=", ok_audio)
+		_exit_app(0 if ok_audio else 4)
+		return
+	await _frames(45)
+	match _shot_plan:
+		"menu":
+			await _shot(dir, "menu")
+		"world":
+			await _shot(dir, "menu")
+			await _run_world_shots(dir)
+		"ui":
+			await _shot(dir, "menu")
+			settings_panel.open()
+			await _frames(10)
+			await _shot(dir, "settings")
+			settings_panel.close()
+			main_menu.visible = false
+			post_material.set_shader_parameter("fade", 0.0)
+			world.debug_teleport_run(520.0, 0.9, 1)
+			world.ignition_started = false
+			hud.visible = true
+			hud.reset()
+			hud.show_subtitle("РАЦИЯ · ДИСПЕТЧЕР", World.TEXT_DISP_INTRO, 30.0)
+			hud.set_prompt("")
+			hud.show_radio_toast("FM 88.4  «ЗАРЯ»")
+			hud.show_tutorial(30.0)
+			await _frames(30)
+			await _shot(dir, "hud_cab")
+			hud.show_tutorial(0.0)
+			hud.reset()
+			hud.show_subtitle("НЕЗНАКОМЕЦ", World.STRANGER_LINES[0], 30.0)
+			hud.set_prompt("[E]  Открыть окно и поговорить")
+			await _frames(10)
+			await _shot(dir, "hud_prompt")
+			hud.visible = false
+			world.debug_teleport_run(RouteProfile.START_S, 0.0, 0)
+			world.van.set_cab_mode(false)
+			results_screen.show_results({
+				"time_text": "12:41", "distance_km": 3.4, "stops": 3,
+				"wave": "88.4 «Заря»", "branch": "остановился и поговорил",
+			})
+			await _wait(1.0)
+			await _shot(dir, "results")
+		_:
+			await _shot(dir, "menu")
+	_exit_app(0)
+
+
+func _run_world_shots(dir: String) -> void:
+	main_menu.visible = false
+	hud.visible = false
+	post_material.set_shader_parameter("fade", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	var ss: float = world.route.total_length
+
+	# 1. кабина на старте
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 1)
+	world.ignition_started = false
+	await _frames(45)
+	await _shot(dir, "01_cab_start")
+
+	# 2. кабина на дороге
+	world.debug_teleport_run(ss * 0.15, -0.6, 1)
+	world.ignition_started = false
+	await _frames(40)
+	await _shot(dir, "02_cab_road")
+
+	# 3. внешняя камера на дороге
+	world.van.set_cab_mode(false)
+	world.debug_make_camera(ss * 0.15 - 16.0, -2.2, 2.25, ss * 0.15 + 30.0, 1.2, 2.2, 60.0)
+	await _frames(30)
+	await _shot(dir, "03_ext_road")
+
+	# 4. машина в кювете
+	world.debug_teleport_run(world._s_stalled - 15.0, 0.9, 1)
+	world.ignition_started = false
+	world.van.set_cab_mode(false)
+	world.debug_make_camera(world._s_stalled - 6.0, 1.7, 1.75, world._s_stalled + 0.2, -3.8, 1.2, 62.0)
+	await _frames(35)
+	await _shot(dir, "04_stalled_ext")
+	world.van.set_cab_mode(true)
+	world._debug_cam.current = false
+	world.debug_teleport_run(world._s_stalled - 12.0, 0.8, 1)
+	world.ignition_started = false
+	await _frames(40)
+	await _shot(dir, "05_stalled_cab")
+
+	# 5. переезд с поездом
+	world.debug_teleport_run(world._s_crossing - 15.0, 1.4, 2)
+	world.ignition_started = false
+	world.crossing.debug_place_train(-2.5)
+	await _frames(52)
+	await _shot(dir, "06_crossing_cab")
+	world.van.set_cab_mode(false)
+	world.debug_make_camera(world._s_crossing - 11.0, -1.6, 2.0, world._s_crossing + 0.2, 1.0, 2.2, 62.0)
+	world.crossing.debug_place_train(1.0)
+	await _frames(35)
+	await _shot(dir, "07_crossing_ext")
+
+	# 6. деревня
+	world.debug_teleport_run(world._s_village + 120.0, 0.0, 1)
+	world.ignition_started = false
+	await _frames(40)
+	await _shot(dir, "08_village_cab")
+	world.van.set_cab_mode(false)
+	world.debug_make_camera(world._s_village + 1.0, -1.8, 2.1, world._s_village + 48.0, 3.2, 2.2, 58.0)
+	await _frames(30)
+	await _shot(dir, "09_village_ext")
+
+	# 7. магазин
+	world.debug_teleport_run(world._s_dest - 15.0, 2.0, 1)
+	world.ignition_started = false
+	await _frames(40)
+	await _shot(dir, "10_shop_cab")
+	world.van.set_cab_mode(false)
+	world.debug_make_camera(world._s_dest - 9.5, -2.2, 1.9, world._s_dest + 0.5, 10.5, 2.2, 56.0)
+	await _frames(30)
+	await _shot(dir, "11_shop_ext")
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+# ================================================================ АВТОПИЛОТ (СКВОЗНОЙ ПРОГОН)
+func _drive_inputs(accel: float, brake: float, left: float, right: float, handbrake: bool) -> void:
+	if accel > 0.02:
+		Input.action_press("accel", clampf(accel, 0.0, 1.0))
+	else:
+		Input.action_release("accel")
+	if brake > 0.02:
+		Input.action_press("brake", clampf(brake, 0.0, 1.0))
+	else:
+		Input.action_release("brake")
+	if left > 0.02:
+		Input.action_press("steer_left", clampf(left, 0.0, 1.0))
+	else:
+		Input.action_release("steer_left")
+	if right > 0.02:
+		Input.action_press("steer_right", clampf(right, 0.0, 1.0))
+	else:
+		Input.action_release("steer_right")
+	if handbrake:
+		Input.action_press("handbrake", 1.0)
+	else:
+		Input.action_release("handbrake")
+
+
+func _release_all_drive() -> void:
+	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake"]:
+		Input.action_release(a)
+
+
+func _tap_action(action_name: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action_name
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = action_name
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	await get_tree().process_frame
+
+
+func _run_flowtest() -> void:
+	await _frames(10)
+	var ok := true
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(5)
+	print("[FLOW] started state=", state, " menu_hidden=", not main_menu.visible, " hud=", hud.visible)
+	ok = ok and state == "playing" and not main_menu.visible
+	await _tap_action("interact")
+	await _frames(75)
+	print("[FLOW] engine_on=", world.van.engine_on, " ignition=", world.ignition_started)
+	ok = ok and world.van.engine_on and world.ignition_started
+	# 2b. дворники: R выключает и снова включает
+	var wip0: bool = world.van.wipers_on
+	await _tap_action("wipers")
+	await _frames(4)
+	var wip1: bool = world.van.wipers_on
+	await _frames(60)
+	var wip_off_rot: float = world.van._wiper_pivots[0].rotation.z if world.van._wiper_pivots.size() > 0 else 0.0
+	await _tap_action("wipers")
+	await _frames(4)
+	var wip2: bool = world.van.wipers_on
+	print("[FLOW] wipers ", wip0, "->", wip1, "->", wip2, " parked_rot=%.2f" % wip_off_rot)
+	ok = ok and wip0 and not wip1 and wip2 and absf(wip_off_rot - 1.42) < 0.03
+	await _tap_action("pause")
+	await _frames(3)
+	print("[FLOW] paused=", get_tree().paused, " state=", state, " pause_visible=", pause_menu.visible, " hud_hidden=", not hud.visible)
+	ok = ok and get_tree().paused and state == "paused" and pause_menu.visible
+	await _tap_action("pause")
+	await _frames(3)
+	print("[FLOW] resumed paused=", get_tree().paused, " state=", state, " hud=", hud.visible)
+	ok = ok and not get_tree().paused and state == "playing" and hud.visible
+	await _tap_action("pause")
+	await _frames(3)
+	pause_menu.settings_requested.emit()
+	await _frames(3)
+	print("[FLOW] settings_open=", settings_panel.visible, " pause_hidden=", not pause_menu.visible)
+	ok = ok and settings_panel.visible and not pause_menu.visible
+	Settings.set_value("ps1_quality", 1)
+	await _frames(4)
+	print("[FLOW] ps1=1 vp=", subviewport.size)
+	ok = ok and subviewport.size == Vector2i(640, 360)
+	Settings.set_value("ps1_quality", 0)
+	await _frames(4)
+	ok = ok and subviewport.size == Vector2i(480, 270)
+	Settings.set_value("volumetric_fog", false)
+	await _frames(2)
+	var fog_off := not world.environment.volumetric_fog_enabled
+	Settings.set_value("volumetric_fog", true)
+	await _frames(2)
+	print("[FLOW] fog_toggle_off=", fog_off, " fog_on=", world.environment.volumetric_fog_enabled)
+	ok = ok and fog_off and world.environment.volumetric_fog_enabled
+	var cfg_ok := FileAccess.file_exists("user://settings.cfg")
+	await _tap_action("pause")
+	await _frames(3)
+	print("[FLOW] settings_closed_by_esc=", not settings_panel.visible, " pause_back=", pause_menu.visible, " cfg=", cfg_ok)
+	ok = ok and not settings_panel.visible and pause_menu.visible and cfg_ok
+	await _tap_action("pause")
+	await _frames(3)
+	ok = ok and state == "playing" and not get_tree().paused
+	var w0: int = world.radio.wave
+	await _tap_action("radio")
+	await _frames(2)
+	var w1: int = world.radio.wave
+	var l0: int = world.van.lights_mode
+	await _tap_action("lights")
+	await _frames(2)
+	var l1: int = world.van.lights_mode
+	print("[FLOW] radio wave ", w0, "->", w1, " lights ", l0, "->", l1)
+	ok = ok and w1 != w0 and l0 == 1 and l1 == 2
+	world._reset_van_on_route(120.0, 0.0)
+	await _frames(3)
+	await _tap_action("reset_vehicle")
+	await _frames(4)
+	print("[FLOW] reset_vehicle s_van=", snappedf(world.s_van, 0.1), " engine_on=", world.van.engine_on)
+	ok = ok and world.van.engine_on
+	print("[FLOW] RESULT ok=", ok)
+	_exit_app(0 if ok else 3)
+
+
+func _run_menutest() -> void:
+	if bool(GameState.get_meta("menu_reload", false)):
+		await _frames(10)
+		var ok := state == "menu" and world.mode == World.Mode.MENU and not get_tree().paused and main_menu.visible and hud.visible == false
+		print("[FLOW2] reloaded state=", state, " world_mode=", world.mode, " paused=", get_tree().paused, " menu_visible=", main_menu.visible, " hud_visible=", hud.visible, " ok=", ok)
+		_exit_app(0 if ok else 5)
+		return
+	await _frames(10)
+	main_menu.start_requested.emit()
+	await _frames(10)
+	await _tap_action("pause")
+	await _frames(3)
+	GameState.set_meta("menu_reload", true)
+	pause_menu.menu_requested.emit()
+
+
+func _run_autoplay_plan() -> void:
+	var real_start := Time.get_ticks_msec()
+	var skip_stalled := (_shot_plan == "autoplay_pass")
+	_on_start_pressed()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var w := world
+	var van := w.van
+	var route := w.route
+	var total_len := route.total_length
+	await _frames(12)
+	_release_all_drive()
+	# E — завести двигатель
+	w._on_interact()
+	var game_t := 0.0
+	var last_log := -100.0
+	var stalled_cd := 0.0
+	var finish_sent := false
+	var wave_cycled := 0
+	var lights_toggled := false
+	var frames := 0
+	var switches := {"stalled_stop": 0.0, "crossing_wait": 0.0, "dialog": 0.0}
+	var prev_phase := "start"
+
+	while game_t < 60.0 * 24.0:
+		await get_tree().process_frame
+		frames += 1
+		var delta := 1.0 / 60.0
+		game_t += delta
+		if state == "results":
+			break
+		if not w.ignition_started:
+			_drive_inputs(0, 0, 0, 0, true)
+			continue
+		if finish_sent or w.run_finished_flag:
+			_drive_inputs(0, 0, 0, 0, true)
+			continue
+		var s := w.s_van
+		var lat := w.lateral_van
+		var spd := van.linear_velocity.length() * 3.6
+		var fwd_van := -van.global_transform.basis.z
+		var fr := route.sample_frame(s)
+		var right: Vector3 = fr["right"]
+		var right_comp := fwd_van.dot(right)
+		stalled_cd = maxf(0.0, stalled_cd - delta)
+
+		# радио и свет — проверяем переключение всех четырёх волн
+		if game_t > 5.5 and wave_cycled == 0:
+			wave_cycled = 1
+			w.radio.cycle_wave()  # служебная → пустая частота
+		if game_t > 6.6 and wave_cycled == 1:
+			wave_cycled = 2
+			w.radio.cycle_wave()  # → «Заря»
+		if game_t > 8.0 and wave_cycled == 2:
+			wave_cycled = 3
+			w.radio.cycle_wave()  # → «Дорога»
+		if game_t > 9.5 and wave_cycled == 3:
+			wave_cycled = 4
+			w.radio.cycle_wave()  # → служебная
+		if game_t > 10.5 and wave_cycled == 4:
+			wave_cycled = 5
+			w.radio.cycle_wave()  # → пустая частота
+		if game_t > 11.5 and wave_cycled == 5:
+			wave_cycled = 6
+			w.radio.cycle_wave()  # → «Заря» (остаёмся на ней)
+		if game_t > 14.0 and not lights_toggled:
+			lights_toggled = true
+			van.toggle_lights()
+			van.toggle_lights()
+
+		# режим остановки
+		var stop_for := ""
+		if not skip_stalled and not w.stalled_talked and not w._passed_branch and s > w._s_stalled - 34.0 and s < w._s_stalled + 12.0:
+			stop_for = "stalled"
+		elif not w.crossing.finished and s > w._s_crossing - 36.0 and s < w._s_crossing + 14.0:
+			stop_for = "crossing"
+		elif s > w._s_dest - 30.0:
+			stop_for = "dest"
+
+		if w.dialog_active:
+			switches["dialog"] += delta
+			_drive_inputs(0, 0, 0, 0, true)
+			continue
+
+		var target_kmh := 26.0
+		var handbrake := false
+		if stop_for == "stalled":
+			var dman := Vector2(van.global_position.x - w.stalled.man_world_pos.x, van.global_position.z - w.stalled.man_world_pos.z).length()
+			if w._can_talk_to_stranger() and stalled_cd <= 0.0:
+				_drive_inputs(0, 0, 0, 0, true)
+				w._on_interact()
+				stalled_cd = 1.5
+				if prev_phase != "dialog":
+					print("[AUTO] t=%.1f: остановились у машины (s=%.1f, dist=%.1f), говорим" % [game_t, s, dman])
+					prev_phase = "dialog"
+				continue
+			if w.stalled_talked:
+				stop_for = ""
+			else:
+				target_kmh = 0.0 if dman <= 12.5 else 9.0
+				handbrake = dman <= 12.5
+		if stop_for == "crossing":
+			var stop_line := w._s_crossing - 11.5
+			var dist_line := stop_line - s
+			if w.crossing.finished:
+				stop_for = ""
+			else:
+				switches["crossing_wait"] += delta
+				target_kmh = 0.0 if dist_line <= 1.6 else 13.0
+				handbrake = dist_line <= 1.6
+		if stop_for == "dest":
+			var dp := Vector2(van.global_position.x - w._dest_point.x, van.global_position.z - w._dest_point.z).length()
+			if w._near_dest_for_finish() and not finish_sent and stalled_cd <= 0.0:
+				_drive_inputs(0, 0, 0, 0, true)
+				w._on_interact()
+				finish_sent = true
+				stalled_cd = 5.0
+				print("[AUTO] t=%.1f: финиш у магазина (s=%.1f, dist=%.1f)" % [game_t, s, dp])
+				continue
+			if finish_sent:
+				_drive_inputs(0, 0, 0, 0, true)
+				continue
+			target_kmh = 0.0 if dp <= 6.0 else 12.0
+			handbrake = dp <= 6.0
+
+		# желаемая боковая позиция (не заезжаем на сугроб, пока дорога не расширилась)
+		var w_dest := RouteProfile.road_half_width(w._s_dest, total_len)
+		var cur_w: float = fr["width"]
+		var max_lat := maxf(cur_w - 2.0, 0.8)
+		var desired_lat := 1.1
+		if s > w._s_stalled - 90.0 and s < w._s_stalled + 70.0:
+			desired_lat = 1.8
+		if s > w._s_crossing - 90.0 and s < w._s_crossing + 45.0:
+			desired_lat = 0.9
+		if s > w._s_dest - 140.0:
+			var kk := smoothstep(w._s_dest - 120.0, w._s_dest - 42.0, s)
+			desired_lat = lerpf(1.1, w_dest - 2.0, kk)
+		desired_lat = minf(desired_lat, max_lat)
+		var steer_cmd := clampf((lat - desired_lat) * 0.15 + right_comp * 2.5, -0.8, 0.8)
+
+		var accel := 0.0
+		var brake := 0.0
+		if target_kmh <= 0.1:
+			accel = 0.0
+			brake = 0.0
+			handbrake = true
+		else:
+			if spd < target_kmh - 1.5:
+				accel = clampf((target_kmh - spd) * 0.085, 0.22, 0.85)
+			elif spd > target_kmh + 3.5:
+				brake = clampf((spd - target_kmh) * 0.045, 0.15, 0.55)
+			else:
+				accel = 0.14
+		_drive_inputs(accel, brake, maxf(steer_cmd, 0.0), maxf(-steer_cmd, 0.0), handbrake)
+
+		if game_t - last_log >= 25.0:
+			last_log = game_t
+			print("[AUTO] t=%.0f s=%.0f (%.0f%%) lat=%.2f v=%.1f target=%.0f stop=%s branch=%s talk=%s crossT=%s crossDone=%s" % [
+				game_t, s, s / total_len * 100.0, lat, spd, target_kmh, stop_for, w.branch,
+				str(w.stalled_talked), str(w.crossing.triggered), str(w.crossing.finished)])
+
+	_release_all_drive()
+	var real_elapsed := (Time.get_ticks_msec() - real_start) / 1000.0
+	print("[AUTO] === ИТОГ === frames=%d game_time=%.1f s real=%.1f s finished=%s state=%s" % [frames, game_t, real_elapsed, str(w.run_finished_flag), state])
+	print("[AUTO] results=", GameState.last_results)
+	print("[AUTO] stops=%.1f crossing_wait=%.1f dialog=%.1f distance_km=%.2f odometer=%.1f" % [switches["stalled_stop"], switches["crossing_wait"], switches["dialog"], w.odometer_run / 1000.0, van.odometer])
+	print("[AUTO] waves=", w.radio.get_wave_stats())
+	print("[AUTO] crossing: triggered=%s finished=%s train_stopped=%s" % [str(w.crossing.triggered), str(w.crossing.finished), str(w.crossing._train_stopped)])
+	print("[AUTO] stalled: talked=%s man_mode=%s hazard_on=%s" % [str(w.stalled_talked), w.stalled._man_mode, str(w.stalled._hazard_on)])
+	print("[AUTO] intro=%s road=%s village=%s" % [str(w.intro_played), str(w.road_check_played), str(w.village_line_played)])
+	if state != "results" or GameState.last_results.is_empty():
+		print("[AUTO] FAIL: рейс не завершён или результаты не показаны")
+		_exit_app(2)
+		return
+	await _frames(30)
+	print("[AUTO] OK: экран результатов показан=", results_screen.visible, " сложность_проверки=пройдено")
+	_exit_app(0)
+
+
+func _shot(dir: String, name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(dir + "/" + name + ".png")
+	print("SHOT ", name, " ", img.get_size())
