@@ -11,6 +11,8 @@ signal gear_changed(gear: int)
 signal clutch_changed(pressed: bool)
 signal lights_changed(mode)
 
+const VanBodyScript := preload("res://src/vehicle/van_body.gd")
+
 const WHEEL_RADIUS := 0.36
 const WHEEL_ATTACH_Y := 0.55
 const TRACK_X := 0.84
@@ -143,9 +145,9 @@ func _build_physics() -> void:
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.60, 0.80, 4.20)
+	box.size = Vector3(1.60, 0.80, 4.42)
 	col.shape = box
-	col.position = Vector3(0.0, 1.24, 0.0)
+	col.position = Vector3(0.0, 1.24, -0.055)
 	add_child(col)
 
 	var defs := [
@@ -375,92 +377,24 @@ func _build_visuals() -> void:
 	var rust := Models.c(Color(0.20, 0.135, 0.095))
 	var black := Models.c(Color(0.04, 0.04, 0.045))
 	var dark_metal := Models.c(Color(0.14, 0.15, 0.155))
-	var glass_dark := Models.c(Color(0.028, 0.04, 0.055), {"emission": Color(0.04, 0.055, 0.075), "emission_energy": 0.16})
-	var snow_mat := Models.m("snowbank.png", {"color": Color(0.80, 0.84, 0.93)})
-	var glass := MatLib.glass(Color(0.28, 0.36, 0.48, 0.10), 0.35)
 
-	# --- кузов
-	# нижняя часть (более широкая и длинная — «нос» выступает вперёд);
-	# собирается из панелей без верхней грани, чтобы из кабины не просвечивал кузов
-	MeshKit.box(root, Vector3(0.06, 0.62, 4.30), Vector3(-0.93, 0.72, 0.0), paint)
-	MeshKit.box(root, Vector3(0.06, 0.62, 4.30), Vector3(0.93, 0.72, 0.0), paint)
-	MeshKit.box(root, Vector3(1.92, 0.62, 0.06), Vector3(0, 0.72, -2.12), paint)
-	MeshKit.box(root, Vector3(1.92, 0.62, 0.06), Vector3(0, 0.72, 2.12), paint)
-	MeshKit.box(root, Vector3(1.92, 0.06, 4.30), Vector3(0, 0.44, 0.0), paint_dark)
-	for sx in [-1.0, 1.0]:
-		var fsx: float = float(sx)
-		MeshKit.box(root, Vector3(0.055, 0.17, 4.22), Vector3(fsx * 0.962, 0.47, 0.0), rust)
-		MeshKit.box(root, Vector3(0.03, 0.055, 4.24), Vector3(fsx * 0.948, 1.035, 0.0), paint_dark)
-	# верхняя часть (кабина + грузовой отсек)
-	MeshKit.box(root, Vector3(1.84, 0.88, 4.10), Vector3(0, 1.47, 0.05), paint)
-	# крыша и снег
-	MeshKit.box(root, Vector3(1.80, 0.13, 4.04), Vector3(0, 1.965, 0.05), paint_dark)
-	MeshKit.box(root, Vector3(1.66, 0.075, 3.76), Vector3(0.02, 2.065, 0.10), snow_mat)
-	MeshKit.box(root, Vector3(1.25, 0.06, 2.9), Vector3(-0.1, 2.12, -0.15), snow_mat)
-	# передний бампер
-	MeshKit.box(root, Vector3(2.04, 0.16, 0.13), Vector3(0, 0.52, -2.215), dark_metal)
-	MeshKit.box(root, Vector3(1.0, 0.08, 0.04), Vector3(0, 0.66, -2.165), black)
-	# решётка радиатора
-	MeshKit.box(root, Vector3(0.86, 0.26, 0.04), Vector3(0, 1.0, -2.155), black)
-	for i in 3:
-		MeshKit.box(root, Vector3(0.76, 0.035, 0.03), Vector3(0, 0.92 + float(i) * 0.08, -2.175), dark_metal)
-	# фары: окантовка + линзы (линза общая на обе)
+	# --- кузов «буханки» (процедурный, по изученной модели uaz-452-bukhanka):
+	# округлый нос и кабина, гнутая крыша с багажником-решёткой, арки, стёкла в
+	# резиновых рамках, серые двери, фары/решётка/эмблема, зеркала, задние двери
 	_headlight_lens_mat = MatLib.unlit_color(Color(1.0, 0.86, 0.62), 0.06)
 	_headlight_lens_mat = _headlight_lens_mat.duplicate() as ShaderMaterial
-	for sx in [-1.0, 1.0]:
-		MeshKit.cyl(root, 0.15, 0.15, 0.05, Vector3(sx * 0.63, 1.0, -2.165), dark_metal, Vector3(PI * 0.5, 0, 0), 10)
-		MeshKit.cyl(root, 0.118, 0.118, 0.045, Vector3(sx * 0.63, 1.0, -2.185), _headlight_lens_mat, Vector3(PI * 0.5, 0, 0), 10)
-		# поворотники
-		MeshKit.box(root, Vector3(0.14, 0.07, 0.04), Vector3(sx * 0.74, 0.83, -2.16), MatLib.unlit_color(Color(1.0, 0.55, 0.15), 0.25))
-	# номер
-	MeshKit.quad(root, Vector2(0.40, 0.115), Vector3(0, 0.52, -2.285), MatLib.unlit_tex("plate.png", 0.55), Vector3(0, PI, 0))
-	# низ передних крыльев/арки
-	for sx in [-1.0, 1.0]:
-		MeshKit.box(root, Vector3(0.06, 0.16, 0.95), Vector3(sx * 0.965, 0.52, -1.28), rust)
-
-	# --- стёкла (внешние тёмные панели; односторонние — изнутри не видны)
-	# лобовое
-	MeshKit.quad(root, Vector2(1.66, 0.72), Vector3(0, 1.48, -1.985), glass_dark, Vector3(0, PI, 0))
-	MeshKit.quad(root, Vector2(1.64, 0.70), Vector3(0, 1.48, -1.998), glass, Vector3(0, PI, 0))
-	# боковые окна (3 на борт)
-	var side_windows := [
-		{"z": -1.03, "w": 0.92, "h": 0.54},
-		{"z": 0.04, "w": 0.78, "h": 0.54},
-		{"z": 1.25, "w": 0.86, "h": 0.54},
-	]
-	for sx in [-1.0, 1.0]:
-		var rot_y := -PI * 0.5 if sx < 0.0 else PI * 0.5  # лицом наружу
-		for sw in side_windows:
-			var cx: float = sx * 0.926
-			MeshKit.quad(root, Vector2(sw["w"], sw["h"]), Vector3(cx, 1.51, sw["z"]), glass_dark, Vector3(0, rot_y, 0))
-		# прозрачное стекло в передней двери (видно из кабины)
-		MeshKit.quad(root, Vector2(0.96, 0.56), Vector3(sx * 0.90, 1.53, -1.03), glass, Vector3(0, rot_y, 0))
-		# молдинг и ручки
-		MeshKit.box(root, Vector3(0.015, 0.055, 4.18), Vector3(sx * 0.964, 1.045, 0.0), paint_dark)
-		MeshKit.box(root, Vector3(0.02, 1.06, 0.022), Vector3(sx * 0.964, 0.98, -0.47), paint_dark)
-		MeshKit.box(root, Vector3(0.035, 0.035, 0.14), Vector3(sx * 0.972, 1.10, -0.62), dark_metal)
-		# зеркало боковое
-		MeshKit.box(root, Vector3(0.05, 0.05, 0.18), Vector3(sx * 1.0, 1.44, -1.72), dark_metal)
-		MeshKit.box(root, Vector3(0.07, 0.17, 0.11), Vector3(sx * 1.06, 1.47, -1.75), black)
-	# задние окна и двери
-	for sx in [-1.0, 1.0]:
-		MeshKit.quad(root, Vector2(0.60, 0.48), Vector3(sx * 0.42, 1.52, 2.156), glass_dark)
-	MeshKit.box(root, Vector3(0.02, 1.44, 0.02), Vector3(0, 1.32, 2.152), paint_dark)
-	MeshKit.box(root, Vector3(2.0, 0.15, 0.11), Vector3(0, 0.50, 2.20), dark_metal)
-	MeshKit.quad(root, Vector2(0.40, 0.115), Vector3(0, 0.68, 2.162), MatLib.unlit_tex("plate.png", 0.35))
-	_tail_mat = MatLib.unlit_color(Color(0.95, 0.16, 0.10), 0.3)
-	_tail_mat = _tail_mat.duplicate() as ShaderMaterial
-	for sx in [-1.0, 1.0]:
-		MeshKit.box(root, Vector3(0.14, 0.10, 0.035), Vector3(sx * 0.78, 0.86, 2.162), _tail_mat)
+	var body_data: Dictionary = VanBodyScript.build(root, _headlight_lens_mat)
+	_tail_mat = body_data.get("tail_mat") as ShaderMaterial
 	# «дворники» на лобовом стекле (анимированные, качаются по стеклу)
-	var wiper_x := [-0.45, 0.15]
+	var wiper_x := [0.30, -0.14]
 	for i in 2:
 		var wp := Node3D.new()
-		wp.position = Vector3(wiper_x[i], 1.13, -2.006)
+		wp.position = Vector3(wiper_x[i], 1.128, -2.024)
 		wp.rotation.z = 1.42
 		root.add_child(wp)
-		MeshKit.box(wp, Vector3(0.018, 0.46, 0.018), Vector3(0, 0.23, 0), black)
-		MeshKit.box(wp, Vector3(0.040, 0.36, 0.010), Vector3(-0.014, 0.27, -0.013), Models.c(Color(0.035, 0.035, 0.04)))
+		MeshKit.box(wp, Vector3(0.018, 0.64, 0.018), Vector3(0, 0.32, 0), black)
+		MeshKit.box(wp, Vector3(0.045, 0.46, 0.010), Vector3(-0.016, 0.42, -0.012), Models.c(Color(0.035, 0.035, 0.04)))
+		MeshKit.cyl(wp, 0.022, 0.026, 0.03, Vector3(0, 0, 0.01), dark_metal, Vector3(PI * 0.5, 0, 0), 8)
 		_wiper_pivots.append(wp)
 
 	# --- салон «буханки» по референсу УАЗ-452
@@ -499,8 +433,8 @@ func _build_visuals() -> void:
 		MeshKit.box(root, Vector3(0.07, 1.17, 0.18), Vector3(xw, 1.305, -0.45), paint_in)
 		# верхняя перекладина над окном
 		MeshKit.box(root, Vector3(0.06, 0.11, 1.12), Vector3(xw, 1.865, -1.14), paint_in)
-		# задняя часть борта (грузовой отсек)
-		MeshKit.box(root, Vector3(0.06, 1.17, 2.85), Vector3(xw, 1.305, 0.94), paint_in)
+		# задняя часть борта (до перегородки; грузовой отсек снаружи закрыт кузовом)
+		MeshKit.box(root, Vector3(0.06, 1.17, 0.95), Vector3(xw, 1.305, -0.015), paint_in)
 		# форточка передней двери
 		MeshKit.box(root, Vector3(0.028, 0.56, 0.028), Vector3(fsx * 0.886, 1.53, -1.40), plastic_black)
 		MeshKit.box(root, Vector3(0.034, 0.045, 0.07), Vector3(fsx * 0.884, 1.30, -1.40), plastic_black)
@@ -703,16 +637,14 @@ func _build_visuals() -> void:
 		root.add_child(pivot)
 		var spin := Node3D.new()
 		pivot.add_child(spin)
-		MeshKit.cyl(spin, WHEEL_RADIUS, WHEEL_RADIUS, 0.24, Vector3.ZERO, black, Vector3(0, 0, PI * 0.5), 12)
-		MeshKit.cyl(spin, 0.17, 0.17, 0.25, Vector3.ZERO, Models.c(Color(0.24, 0.25, 0.26)), Vector3(0, 0, PI * 0.5), 10)
-		MeshKit.box(spin, Vector3(0.26, 0.055, 0.08), Vector3.ZERO, dark_metal)
+		VanBodyScript.build_wheel(spin)
 		_wheel_pivots.append(pivot)
 		_wheel_spins.append(spin)
 
 	# --- фары (источники света) и ореолы
 	for sx in [-1.0, 1.0]:
 		var spot := SpotLight3D.new()
-		spot.position = Vector3(sx * 0.60, 1.02, -2.28)
+		spot.position = Vector3(sx * 0.545, 0.850, -2.44)
 		spot.light_color = Color(1.0, 0.84, 0.60)
 		spot.light_energy = 0.0
 		spot.spot_range = 42.0
@@ -725,7 +657,7 @@ func _build_visuals() -> void:
 		spot.visible = false
 		root.add_child(spot)
 		_headlights.append(spot)
-		var halo := MeshKit.make_halo(root, Vector3(sx * 0.63, 1.0, -2.27), Color(1.0, 0.80, 0.50, 0.85), 1.35)
+		var halo := MeshKit.make_halo(root, Vector3(sx * 0.545, 0.845, -2.41), Color(1.0, 0.80, 0.50, 0.85), 1.15)
 		halo.visible = false
 		_headlight_halos.append(halo)
 
