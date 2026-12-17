@@ -16,6 +16,10 @@ const POLE_SPACING := 46.0
 const LAMP_DEAD: Array[int] = [3, 11, 18, 27, 36, 41, 50, 58, 66]
 const LAMP_FLICKER: Array[int] = [5, 15, 25, 33, 47, 55, 64]
 const COLLIDER_SEG := 5.0
+# Расчищенная полоса отвода вдоль ж/д пути у переезда (по дуге s от переезда)
+const CROSS_CORRIDOR_HALF := 7.0
+const CROSS_CORRIDOR_BLEND := 14.0
+const CROSS_CORRIDOR_Y := -0.26
 
 var route: RouteData
 var lamps: Array[Dictionary] = []
@@ -90,6 +94,12 @@ func _snowbank_factor(s: float, side: float) -> float:
 		var gb := 1.0 - smoothstep(sv + 25.0, sv + 33.0, s)
 		f *= 1.0 - ga * gb
 	return clampf(f, 0.0, 1.0)
+
+
+func _corridor_factor(s: float) -> float:
+	## 1 — на оси ж/д полосы отвода у переезда (снег расчищен), 0 — обычный рельеф.
+	var sc := RouteProfile.s_crossing(route.total_length)
+	return 1.0 - smoothstep(CROSS_CORRIDOR_HALF, CROSS_CORRIDOR_BLEND, absf(s - sc))
 
 
 # ================================================================ ДОРОГА
@@ -167,6 +177,10 @@ func _build_terrain() -> void:
 				var y: float = pos.y + terrain_rise(s, lat)
 				if k == 0:
 					y = pos.y - 0.06
+				else:
+					var cf := _corridor_factor(s)
+					if cf > 0.0:
+						y = lerpf(y, pos.y + CROSS_CORRIDOR_Y, cf)
 				row.append({
 					"p": Vector3(pos.x, y, pos.z) + right * lat,
 					"uv": Vector2(lat * 0.17, s * 0.17),
@@ -259,7 +273,11 @@ func _build_poles_and_wires() -> void:
 		var w: float = fr["width"]
 		var lat := w + 1.75
 		var base: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * lat
-		base.y += terrain_rise(s, lat) * 0.25 + 0.03
+		var pole_gy := terrain_rise(s, lat) * 0.25 + 0.03
+		var pole_cf := _corridor_factor(s)
+		if pole_cf > 0.0:
+			pole_gy = lerpf(pole_gy, CROSS_CORRIDOR_Y - 0.07, pole_cf)
+		base.y += pole_gy
 		var has_arm := true
 		var is_dead := idx in LAMP_DEAD
 		var is_flicker := idx in LAMP_FLICKER

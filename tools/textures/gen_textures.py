@@ -172,6 +172,63 @@ def gen_snow():
     save_rgb("terrain_snow.png", noise_rgb(lum, (0.93, 0.97, 1.06), (-9, -3, 12)), 20)
 
 
+def gen_ballast():
+    """Щебёночная насыпь ж/д пути: тёмный колотый камень с лёгкой снежной присыпкой (бесшовная)."""
+    W = 64 * S
+    r = rng(303)
+    luma = np.zeros((W, W))
+    tint = np.zeros((W, W, 3))
+    filled = np.zeros((W, W), dtype=bool)
+    yy, xx = np.mgrid[0:W, 0:W].astype(float)
+    cells = 13
+    cs = W / float(cells)
+    order = [(cx, cy) for cy in range(cells) for cx in range(cells)]
+    for idx in order:
+        cx, cy = idx
+        c0x = (cx + 0.5 + r.uniform(-0.30, 0.30)) * cs
+        c0y = (cy + 0.5 + r.uniform(-0.30, 0.30)) * cs
+        rx = cs * r.uniform(0.46, 0.66)
+        ry = cs * r.uniform(0.42, 0.62)
+        ang = r.uniform(0.0, math.pi)
+        dx = (xx - c0x + W * 1.5) % W - W * 0.5
+        dy = (yy - c0y + W * 1.5) % W - W * 0.5
+        ca, sa = math.cos(ang), math.sin(ang)
+        ux = dx * ca + dy * sa
+        uy = -dx * sa + dy * ca
+        d = (ux / rx) ** 2 + (uy / ry) ** 2
+        mask = (d < 1.0) & (~filled)
+        if not mask.any():
+            continue
+        lum = r.uniform(40.0, 78.0)
+        bevel = np.clip(1.08 - d, 0.0, 1.15)
+        facet = np.clip(1.0 - np.abs(ux * 0.55 + uy * 0.45) / (rx * 0.9), 0.0, 1.0)
+        shade = lum * (0.72 + 0.28 * bevel + 0.16 * facet)
+        tr = r.uniform(0.90, 1.00)
+        tg = r.uniform(0.94, 1.02)
+        tb = r.uniform(1.03, 1.14)
+        luma[mask] = shade[mask]
+        tint[..., 0][mask] = tr
+        tint[..., 1][mask] = tg
+        tint[..., 2][mask] = tb
+        filled |= mask
+    gap = ~filled
+    luma[gap] = 24.0
+    tint[..., 0][gap] = 0.95
+    tint[..., 1][gap] = 0.97
+    tint[..., 2][gap] = 1.06
+    # лёгкая снежная присыпка: в основном в щелях между камнями
+    n1 = fbm(W, 4 * S, 3, 307)
+    n2 = fbm(W, 12 * S, 2, 311)
+    snow = np.clip((n1 - 0.55) * 4.0, 0.0, 1.0)
+    snow_w = np.clip(snow * np.where(gap, 0.85, 0.30) + np.clip(n2 - 0.70, 0.0, 1.0) * 1.2 * np.where(gap, 1.0, 0.45), 0.0, 0.75)
+    arr = noise_rgb(luma, (1.0, 1.0, 1.0), (0, 0, 0)) * tint
+    snow_rgb = noise_rgb(np.full((W, W), 128.0) + (n2 - 0.5) * 24.0, (0.92, 0.97, 1.07), (0, 0, 0))
+    arr = arr * (1.0 - snow_w[..., None]) + snow_rgb * snow_w[..., None]
+    grain = (r.random((W, W)) - 0.5) * 12.0
+    arr += grain[..., None]
+    save_rgb("ballast.png", arr, 20)
+
+
 # ---------------------------------------------------------------- дерево, кирпич, бетон, металл
 def gen_surfaces():
     W = 64 * S
@@ -717,6 +774,7 @@ def gen_fx():
 
 def main():
     gen_snow()
+    gen_ballast()
     gen_surfaces()
     gen_windows_and_signs()
     gen_garages()

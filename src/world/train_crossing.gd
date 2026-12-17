@@ -5,6 +5,14 @@ extends Node3D
 
 signal sequence_started
 
+const TRACK_HALF := 80.0          # полудлина пути в каждую сторону от переезда
+const BALLAST_TOP := 0.075        # верх щебня/настила над уровнем дороги
+const BALLAST_TOP_HALF := 1.72    # полуширина верха насыпи
+const BALLAST_BOT_HALF := 2.55    # полуширина подошвы насыпи
+const BALLAST_Y_BOT := -0.30      # низ откосов (уходит под расчищенный снег)
+const SLEEPER_TOP := 0.160
+const RAIL_TOP := 0.257
+
 var route: RouteData
 var s_cross := 0.0
 var triggered := false
@@ -53,28 +61,17 @@ func _build() -> void:
 	add_child(_frame_root)
 
 	var wood := Models.m("wood_dark.png", {"color": Color(0.85, 0.80, 0.78)})
-	var sleeper_mat := Models.m("wood_dark.png", {"color": Color(0.62, 0.57, 0.53)})
-	var steel := Models.c(Color(0.34, 0.34, 0.37))
 	var post_mat := Models.m("concrete.png", {"color": Color(0.86, 0.86, 0.86)})
 	var metal_dark := Models.c(Color(0.10, 0.11, 0.12))
 	var stripes := Models.m("barrier_stripes.png", {"vertex_color": false})
 	var snow := Models.m("snowbank.png", {"color": Color(0.82, 0.86, 0.95)})
 
-	# настил через дорогу
-	MeshKit.box(_frame_root, Vector3(_w * 2.0 + 0.4, 0.05, 3.0), Vector3(0, 0.025, 0), wood)
-	# рельсы
-	for rz in [-0.76, 0.76]:
-		MeshKit.box(_frame_root, Vector3(84.0, 0.10, 0.09), Vector3(0, 0.08, rz), steel)
-	# шпалы на дороге (в пределах настила)
-	var sx := -_w - 6.0
-	while sx <= _w + 6.0:
-		MeshKit.box(_frame_root, Vector3(0.26, 0.075, 2.9), Vector3(sx, 0.055, 0.0), sleeper_mat)
-		sx += 1.15
-	# шпалы дальше по насыпи (видны в свете фар сквозь снегопад)
-	for i in 34:
-		var xx := _w + 7.5 + float(i) * 1.15
-		for side in [-1.0, 1.0]:
-			MeshKit.box(_frame_root, Vector3(0.26, 0.085, 2.9), Vector3(side * xx, 0.12, 0.0), sleeper_mat)
+	# ============================================================ Ж/Д ПУТЬ
+	# Высоты от уровня дороги: настил и балласт 0.075, шпалы 0.16, головка рельса 0.257.
+	var deck_half_x := _w + 0.55
+	# дощатый настил через дорогу (на всю ширину проезжей части, от грунта до уровня рельсов)
+	MeshKit.box(_frame_root, Vector3(deck_half_x * 2.0, 0.34, BALLAST_TOP_HALF * 2.0), Vector3(0, BALLAST_TOP - 0.17, 0), wood)
+	_build_track(deck_half_x)
 
 	# --- ближний шлагбаум (справа на подходе, z = +4.35)
 	var arm_len := 2.0 * _w - 0.55
@@ -112,9 +109,9 @@ func _build() -> void:
 	_barrier_shape.disabled = true
 	body.add_child(_barrier_shape)
 
-	# --- светофор переезда (справа от дороги, лицом к водителю)
+	# --- светофор переезда (справа от дороги, лицом к водителю; стойка заглублена в снег)
 	var sig_x := _w + 0.12
-	MeshKit.box(_frame_root, Vector3(0.16, 2.75, 0.16), Vector3(sig_x, 1.37, 5.15), post_mat)
+	MeshKit.box(_frame_root, Vector3(0.16, 3.05, 0.16), Vector3(sig_x, 1.22, 5.15), post_mat)
 	MeshKit.box(_frame_root, Vector3(0.66, 0.38, 0.18), Vector3(sig_x, 2.47, 5.18), metal_dark)
 	MeshKit.box(_frame_root, Vector3(0.72, 0.08, 0.24), Vector3(sig_x, 2.70, 5.18), snow)
 	_mat_red_l = MatLib.unlit_color(Color(1.0, 0.12, 0.08), 0.05)
@@ -139,22 +136,22 @@ func _build() -> void:
 	_red_light.visible = false
 	_frame_root.add_child(_red_light)
 
-	# ограждения вдоль путей (по сторонам от дороги)
+	# ограждения вдоль путей (по сторонам от дороги; стойки заглублены в расчищенный снег)
 	var fence_mat := Models.m("concrete.png", {"color": Color(0.72, 0.76, 0.82)})
 	for side_x in [-1.0, 1.0]:
 		for zf in [-3.6, 3.6]:
-			var x0 := 10.0
+			var x0 := 9.5
 			var x1 := 30.0
 			for k in 9:
 				var px: float = float(side_x) * lerpf(x0, x1, float(k) / 8.0)
-				MeshKit.box(_frame_root, Vector3(0.16, 1.3, 0.16), Vector3(px, 0.65, float(zf)), fence_mat)
-			for yy in [0.55, 1.05]:
+				MeshKit.box(_frame_root, Vector3(0.16, 1.58, 0.16), Vector3(px, 0.46, float(zf)), fence_mat)
+			for yy in [0.52, 1.02]:
 				MeshKit.box(_frame_root, Vector3(x1 - x0 + 0.3, 0.09, 0.07), Vector3(float(side_x) * (x0 + x1) * 0.5, float(yy), float(zf)), fence_mat)
 
 	# --- поезд
 	_train_root = Node3D.new()
 	_train_root.name = "Train"
-	_train_root.position = Vector3(_train_front_x, 0.10, 0.0)
+	_train_root.position = Vector3(_train_front_x, RAIL_TOP - 0.012, 0.0)
 	_frame_root.add_child(_train_root)
 	var cursor := 0.0
 	var loco := Node3D.new()
@@ -193,6 +190,118 @@ func _build() -> void:
 	_horn.volume_db = -6.0
 	add_child(_horn)
 	_horn.add_to_group("pausable_audio")
+
+
+func _st_tbox(st: SurfaceTool, center: Vector3, size: Vector3, col: Color, uv_scale: float) -> void:
+	## Коробка с UV по мировым метрам (для текстурных процедурных мешей).
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var faces := [
+		[Vector3(1, 0, 0), [Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz)]],
+		[Vector3(-1, 0, 0), [Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz)]],
+		[Vector3(0, 1, 0), [Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz)]],
+		[Vector3(0, -1, 0), [Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz)]],
+		[Vector3(0, 0, 1), [Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz)]],
+		[Vector3(0, 0, -1), [Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz)]],
+	]
+	for f in faces:
+		var n: Vector3 = f[0]
+		var pts: Array = f[1]
+		var vs: Array = []
+		var uvs: Array = []
+		for k in 4:
+			var w: Vector3 = center + (pts[k] as Vector3)
+			vs.append(w)
+			if absf(n.y) > 0.5:
+				uvs.append(Vector2(w.x, w.z) * uv_scale)
+			elif absf(n.x) > 0.5:
+				uvs.append(Vector2(w.z, w.y) * uv_scale)
+			else:
+				uvs.append(Vector2(w.x, w.y) * uv_scale)
+		MeshKit.st_vertex(st, vs[0], n, col, uvs[0])
+		MeshKit.st_vertex(st, vs[1], n, col, uvs[1])
+		MeshKit.st_vertex(st, vs[2], n, col, uvs[2])
+		MeshKit.st_vertex(st, vs[0], n, col, uvs[0])
+		MeshKit.st_vertex(st, vs[2], n, col, uvs[2])
+		MeshKit.st_vertex(st, vs[3], n, col, uvs[3])
+
+
+func _ballast_strip(st: SurfaceTool, x0: float, x1: float) -> void:
+	## Щебёночная насыпь вдоль X: трапеция (верх ±BALLAST_TOP_HALF, откосы до ±BALLAST_BOT_HALF).
+	var prof := [
+		[-BALLAST_BOT_HALF, BALLAST_Y_BOT],
+		[-BALLAST_TOP_HALF, BALLAST_TOP],
+		[BALLAST_TOP_HALF, BALLAST_TOP],
+		[BALLAST_BOT_HALF, BALLAST_Y_BOT],
+	]
+	var norms := [Vector3(0, 0.911, -0.412), Vector3(0, 1, 0), Vector3(0, 0.911, 0.412)]
+	var seg_len := 6.0
+	var n := int(ceil((x1 - x0) / seg_len))
+	for i in n:
+		var xa := lerpf(x0, x1, float(i) / float(n))
+		var xb := lerpf(x0, x1, float(i + 1) / float(n))
+		for k in 3:
+			var za: float = prof[k][0]
+			var ya: float = prof[k][1]
+			var zb: float = prof[k + 1][0]
+			var yb: float = prof[k + 1][1]
+			var a := Vector3(xa, ya, za)
+			var b := Vector3(xb, ya, za)
+			var c := Vector3(xb, yb, zb)
+			var d := Vector3(xa, yb, zb)
+			var uvs := 0.62
+			var u0 := za * uvs
+			var u1 := zb * uvs
+			var v0 := xa * uvs
+			var v1 := xb * uvs
+			MeshKit.st_vertex(st, a, norms[k], Color.WHITE, Vector2(u0, v0))
+			MeshKit.st_vertex(st, b, norms[k], Color.WHITE, Vector2(u0, v1))
+			MeshKit.st_vertex(st, c, norms[k], Color.WHITE, Vector2(u1, v1))
+			MeshKit.st_vertex(st, a, norms[k], Color.WHITE, Vector2(u0, v0))
+			MeshKit.st_vertex(st, c, norms[k], Color.WHITE, Vector2(u1, v1))
+			MeshKit.st_vertex(st, d, norms[k], Color.WHITE, Vector2(u1, v0))
+
+
+func _build_track(deck_half_x: float) -> void:
+	## Путь на всю ширину кадра: щебёночная насыпь, шпалы и две нити рельсов
+	## (подошва + головка), уходящие от переезда в обе стороны до тумана.
+	# --- щебень (по обе стороны от настила)
+	var st_b := MeshKit.new_st()
+	_ballast_strip(st_b, -TRACK_HALF, -deck_half_x + 0.02)
+	_ballast_strip(st_b, deck_half_x - 0.02, TRACK_HALF)
+	var mi_b := MeshInstance3D.new()
+	mi_b.name = "Ballast"
+	mi_b.mesh = MeshKit.commit(st_b)
+	mi_b.material_override = MatLib.vertex_lit_tex("ballast.png", {"color": Color(0.95, 0.96, 1.0)})
+	mi_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_frame_root.add_child(mi_b)
+
+	# --- шпалы (единым мешем с UV)
+	var st_s := MeshKit.new_st()
+	var n_slp := int((TRACK_HALF * 2.0 - 0.8) / 0.64)
+	for i in n_slp:
+		var sx := -TRACK_HALF + 0.45 + float(i) * 0.64
+		_st_tbox(st_s, Vector3(sx, SLEEPER_TOP - 0.045, 0.0), Vector3(0.24, 0.09, 2.86), Color(1.0, 1.0, 1.0), 0.42)
+	var mi_s := MeshInstance3D.new()
+	mi_s.name = "Sleepers"
+	mi_s.mesh = MeshKit.commit(st_s)
+	mi_s.material_override = MatLib.vertex_lit_tex("wood_dark.png", {"color": Color(0.74, 0.70, 0.66)})
+	mi_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_frame_root.add_child(mi_s)
+
+	# --- рельсы: подошва потемнее, головка светлее (ловит свет фар и фонаря)
+	var st_r := MeshKit.new_st()
+	var rail_len := TRACK_HALF * 2.0
+	for rz in [-0.76, 0.76]:
+		MeshKit.st_box(st_r, Vector3(0, SLEEPER_TOP + 0.014, rz), Vector3(rail_len, 0.028, 0.170), Color(0.17, 0.18, 0.205))
+		MeshKit.st_box(st_r, Vector3(0, RAIL_TOP - 0.0345, rz), Vector3(rail_len, 0.069, 0.076), Color(0.52, 0.55, 0.60))
+	var mi_r := MeshInstance3D.new()
+	mi_r.name = "Rails"
+	mi_r.mesh = MeshKit.commit(st_r)
+	mi_r.material_override = MatLib.vertex_lit()
+	mi_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_frame_root.add_child(mi_r)
 
 
 func start_sequence() -> void:
