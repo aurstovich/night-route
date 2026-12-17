@@ -643,15 +643,16 @@ func _build_visuals() -> void:
 	_pedal_brake = _make_pedal(root, Vector3(-0.475, 0.985, -1.385), Vector2(0.095, 0.120), pedal_rubber, pedal_strip, chrome_dull)
 	_pedal_gas = _make_pedal(root, Vector3(-0.335, 0.965, -1.385), Vector2(0.062, 0.142), pedal_rubber, pedal_strip, chrome_dull)
 
-	# --- моторный кожух с серым ковром (сдвинут назад: перед рычагами остаётся площадка пола)
-	MeshKit.box(root, Vector3(0.40, 0.235, 0.76), Vector3(0.01, 0.8625, -0.76), paint_in)      # горб: y 0.745..0.98, z -1.14..-0.38
-	MeshKit.box(root, Vector3(0.43, 0.020, 0.78), Vector3(0.01, 0.978, -0.76), paint_in_dark)   # буртик
-	MeshKit.box(root, Vector3(0.405, 0.022, 0.74), Vector3(0.01, 0.990, -0.76), carpet_tex)     # ковёр сверху (верх 1.001)
-	MeshKit.box(root, Vector3(0.40, 0.11, 0.20), Vector3(0.01, 0.795, -1.25), paint_in)         # передняя часть под склоном
+	# --- моторный кожух с серым ковром (сдвинут далеко назад, между сиденьями:
+	#     перед рычагами остаётся широкая свободная площадка пола)
+	MeshKit.box(root, Vector3(0.39, 0.235, 0.76), Vector3(0.01, 0.8625, -0.54), paint_in)      # горб: y 0.745..0.98, z -0.92..-0.16
+	MeshKit.box(root, Vector3(0.415, 0.020, 0.78), Vector3(0.01, 0.978, -0.54), paint_in_dark)  # буртик
+	MeshKit.box(root, Vector3(0.39, 0.022, 0.74), Vector3(0.01, 0.990, -0.54), carpet_tex)      # ковёр сверху (верх 1.001)
+	MeshKit.box(root, Vector3(0.39, 0.11, 0.20), Vector3(0.01, 0.795, -1.03), paint_in)         # передняя часть под склоном
 	# наклонный передний склон кожуха, обтянутый ковром (от площадки пола вверх к горбу)
-	MeshKit.box(root, Vector3(0.405, 0.022, 0.235), Vector3(0.01, 0.9175, -1.23), carpet_tex, Vector3(-0.6435, 0, 0))
+	MeshKit.box(root, Vector3(0.39, 0.022, 0.235), Vector3(0.01, 0.9175, -1.01), carpet_tex, Vector3(-0.6435, 0, 0))
 	# ковёр на задней стенке кожуха
-	MeshKit.box(root, Vector3(0.405, 0.25, 0.022), Vector3(0.01, 0.865, -0.372), carpet_tex)
+	MeshKit.box(root, Vector3(0.39, 0.25, 0.022), Vector3(0.01, 0.865, -0.152), carpet_tex)
 
 	# --- рычаги: тонкие, растут с пола на свободной площадке перед кожухом
 	# рычаг КПП: слева, высокий, с чёрным шаром (ходит по схеме передач)
