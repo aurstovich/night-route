@@ -415,13 +415,16 @@ static func add_elk(parent: Node3D) -> Dictionary:
 
 # ---------------------------------------------------------------- поезд
 static func add_loco(parent: Node3D) -> void:
-	## Тепловоз, длина ~16 м, локальный +X — вперёд. Возвращает через узлы свечение фар.
+	## Тепловоз ~16 м, локальный +X — вперёд: тележки, рама, сплошной длинный капот
+	## с решётками и поручнями, кабина и прожекторы (без «дыр» и висящих в воздухе деталей).
 	var black := c(Color(0.035, 0.038, 0.045))
 	var body := c(Color(0.085, 0.15, 0.14))
 	var body2 := c(Color(0.065, 0.115, 0.11))
+	var hood_top := c(Color(0.075, 0.13, 0.125))
 	var stripe := c(Color(0.55, 0.45, 0.18))
 	var snow := m("snowbank.png", {"color": Color(0.80, 0.84, 0.93)})
 	var rust := m("metal_rust.png")
+	var dark := c(Color(0.05, 0.06, 0.065))
 	# рама и тележки
 	MeshKit.box(parent, Vector3(15.6, 0.38, 2.9), Vector3(0, 1.08, 0), black)
 	for bx in [-4.8, 4.2]:
@@ -429,29 +432,44 @@ static func add_loco(parent: Node3D) -> void:
 		for wx in [-1.0, 1.0]:
 			for wz in [-1.25, 1.25]:
 				MeshKit.cyl(parent, 0.48, 0.48, 0.16, Vector3(bx + wx, 0.50, wz), black, Vector3(PI * 0.5, 0, 0), 10)
-	# кабина впереди (+X)
-	MeshKit.box(parent, Vector3(3.2, 2.55, 2.84), Vector3(5.95, 2.55, 0), body)
-	MeshKit.box(parent, Vector3(3.1, 2.35, 2.6), Vector3(0.25, 2.38, 0), body2)
-	# лобовое стекло тёмное + боковые окна кабины тёплые
-	MeshKit.box(parent, Vector3(0.06, 0.85, 2.25), Vector3(7.56, 3.05, 0), c(Color(0.04, 0.055, 0.075)))
-	for sz in [-1.43, 1.43]:
-		MeshKit.quad(parent, Vector2(1.45, 0.72), Vector3(6.0, 3.0, sz), MatLib.unlit_tex("window_warm_1.png", 0.72, {"color": Color(1.0, 0.86, 0.68)}), Vector3(0, PI * 0.5 * signf(sz), 0))
-		MeshKit.box(parent, Vector3(11.1, 0.11, 0.06), Vector3(0.25, 2.38, sz * 1.305), stripe)
-		# вентиляционные решётки на длинном капоте
+	# длинный капот от кабины до заднего буфера — сплошный короб
+	MeshKit.box(parent, Vector3(11.8, 2.35, 2.64), Vector3(-1.45, 2.45, 0), body)
+	# задняя радиаторная секция (чуть выше и шире)
+	MeshKit.box(parent, Vector3(1.9, 2.55, 2.68), Vector3(-6.45, 2.55, 0), body2)
+	MeshKit.box(parent, Vector3(0.08, 1.5, 2.1), Vector3(-7.42, 2.62, 0), dark)
+	for gy in [2.15, 2.55, 2.95]:
+		MeshKit.box(parent, Vector3(0.05, 0.07, 2.0), Vector3(-7.47, gy, 0), body2)
+	# крышка капота с люками
+	MeshKit.box(parent, Vector3(10.4, 0.10, 2.30), Vector3(-1.50, 3.67, 0), hood_top)
+	# жёлтая полоса, решётки и поручни вдоль бортов капота
+	for sz in [-1.0, 1.0]:
+		var fsz: float = float(sz)
+		MeshKit.box(parent, Vector3(11.0, 0.13, 0.05), Vector3(-1.80, 2.46, fsz * 1.335), stripe)
 		for k in 3:
-			MeshKit.quad(parent, Vector2(0.95, 0.42), Vector3(-1.7 - float(k) * 1.55, 2.86, sz * 1.311), rust, Vector3(0, PI * 0.5 * signf(sz), 0))
-	# крышевое оборудование и снег
-	MeshKit.box(parent, Vector3(3.0, 0.10, 2.55), Vector3(5.95, 3.88, 0), snow)
-	MeshKit.box(parent, Vector3(10.9, 0.10, 2.35), Vector3(0.25, 3.62, 0), snow)
-	MeshKit.box(parent, Vector3(0.9, 0.28, 1.3), Vector3(7.0, 4.05, 0), c(Color(0.07, 0.07, 0.08)))
-	# буферный брус и прожектор
-	MeshKit.box(parent, Vector3(0.28, 0.42, 2.9), Vector3(7.84, 1.05, 0), c(Color(0.35, 0.10, 0.08)))
-	MeshKit.box(parent, Vector3(0.16, 0.26, 0.26), Vector3(7.70, 3.55, 0), c(Color(0.12, 0.12, 0.12)))
-	MeshKit.sphere(parent, 0.12, Vector3(7.80, 3.55, 0), MatLib.unlit_color(Color(1.0, 0.86, 0.62), 2.4))
-	MeshKit.make_halo(parent, Vector3(7.95, 3.55, 0), Color(1.0, 0.74, 0.42, 0.85), 2.6)
-	# нижний прожектор
-	MeshKit.sphere(parent, 0.09, Vector3(7.75, 1.55, 0.75), MatLib.unlit_color(Color(1.0, 0.8, 0.55), 1.8))
-	MeshKit.make_halo(parent, Vector3(7.85, 1.55, 0.75), Color(1.0, 0.7, 0.4, 0.6), 1.5)
+			MeshKit.quad(parent, Vector2(1.15, 0.46), Vector3(-4.6 + float(k) * 2.3, 2.98, fsz * 1.328), rust, Vector3(0, PI * 0.5 * fsz, 0))
+		MeshKit.quad(parent, Vector2(1.3, 0.55), Vector3(-6.45, 2.95, fsz * 1.348), rust, Vector3(0, PI * 0.5 * fsz, 0))
+		MeshKit.box(parent, Vector3(8.5, 0.045, 0.045), Vector3(-1.65, 3.05, fsz * 1.37), dark)
+		for hx in [-5.9, -4.0, -2.1, -0.2, 1.6]:
+			MeshKit.box(parent, Vector3(0.045, 0.045, 0.10), Vector3(hx, 3.05, fsz * 1.345), dark)
+	# кабина впереди (+X), вплотную к капоту
+	MeshKit.box(parent, Vector3(3.25, 2.62, 2.84), Vector3(5.98, 2.58, 0), body)
+	# лобовое стекло тёмное + боковые окна кабины тёплые
+	MeshKit.box(parent, Vector3(0.06, 0.88, 2.28), Vector3(7.60, 3.12, 0), c(Color(0.04, 0.055, 0.075)))
+	for sz in [-1.43, 1.43]:
+		MeshKit.quad(parent, Vector2(1.45, 0.72), Vector3(6.0, 3.02, sz), MatLib.unlit_tex("window_warm_1.png", 0.72, {"color": Color(1.0, 0.86, 0.68)}), Vector3(0, PI * 0.5 * signf(sz), 0))
+	# снег на крышах капота и кабины, крышевое оборудование
+	MeshKit.box(parent, Vector3(3.0, 0.10, 2.55), Vector3(5.98, 3.94, 0), snow)
+	MeshKit.box(parent, Vector3(10.2, 0.09, 2.34), Vector3(-1.60, 3.75, 0), snow)
+	MeshKit.box(parent, Vector3(0.9, 0.28, 1.3), Vector3(7.0, 4.12, 0), c(Color(0.07, 0.07, 0.08)))
+	# буферный брус и прожекторы
+	MeshKit.box(parent, Vector3(0.28, 0.46, 2.9), Vector3(7.86, 1.06, 0), c(Color(0.35, 0.10, 0.08)))
+	MeshKit.box(parent, Vector3(0.18, 0.28, 0.28), Vector3(7.70, 3.58, 0), c(Color(0.12, 0.12, 0.12)))
+	MeshKit.sphere(parent, 0.12, Vector3(7.81, 3.58, 0), MatLib.unlit_color(Color(1.0, 0.86, 0.62), 2.4))
+	MeshKit.make_halo(parent, Vector3(7.96, 3.58, 0), Color(1.0, 0.74, 0.42, 0.85), 2.6)
+	# нижний прожектор на кабине над буферным брусом
+	MeshKit.box(parent, Vector3(0.16, 0.24, 0.24), Vector3(7.68, 1.62, 0.75), c(Color(0.10, 0.10, 0.11)))
+	MeshKit.sphere(parent, 0.09, Vector3(7.78, 1.62, 0.75), MatLib.unlit_color(Color(1.0, 0.8, 0.55), 1.8))
+	MeshKit.make_halo(parent, Vector3(7.90, 1.62, 0.75), Color(1.0, 0.7, 0.4, 0.6), 1.5)
 
 
 static func add_freight_wagon(parent: Node3D, variant: int, length: float = 12.0) -> void:
