@@ -643,32 +643,33 @@ func _build_visuals() -> void:
 	_pedal_brake = _make_pedal(root, Vector3(-0.475, 0.985, -1.385), Vector2(0.095, 0.120), pedal_rubber, pedal_strip, chrome_dull)
 	_pedal_gas = _make_pedal(root, Vector3(-0.335, 0.965, -1.385), Vector2(0.062, 0.142), pedal_rubber, pedal_strip, chrome_dull)
 
-	# --- моторный кожух с серым ковром и рычагами (передний склон к торпедо)
-	MeshKit.box(root, Vector3(0.40, 0.235, 0.76), Vector3(0.01, 0.8625, -0.94), paint_in)      # горб: y 0.745..0.98, z -1.32..-0.56
-	MeshKit.box(root, Vector3(0.43, 0.020, 0.78), Vector3(0.01, 0.978, -0.94), paint_in_dark)  # буртик
-	MeshKit.box(root, Vector3(0.405, 0.022, 0.74), Vector3(0.01, 0.990, -0.94), carpet_tex)    # ковёр сверху (верх 1.001)
-	MeshKit.box(root, Vector3(0.40, 0.11, 0.16), Vector3(0.01, 0.795, -1.45), paint_in)        # передняя часть под склоном
-	# наклонный передний склон кожуха, обтянутый ковром (от торпедо вверх к горбу)
-	MeshKit.box(root, Vector3(0.405, 0.022, 0.235), Vector3(0.01, 0.9175, -1.41), carpet_tex, Vector3(-0.6435, 0, 0))
+	# --- моторный кожух с серым ковром (сдвинут назад: перед рычагами остаётся площадка пола)
+	MeshKit.box(root, Vector3(0.40, 0.235, 0.76), Vector3(0.01, 0.8625, -0.76), paint_in)      # горб: y 0.745..0.98, z -1.14..-0.38
+	MeshKit.box(root, Vector3(0.43, 0.020, 0.78), Vector3(0.01, 0.978, -0.76), paint_in_dark)   # буртик
+	MeshKit.box(root, Vector3(0.405, 0.022, 0.74), Vector3(0.01, 0.990, -0.76), carpet_tex)     # ковёр сверху (верх 1.001)
+	MeshKit.box(root, Vector3(0.40, 0.11, 0.20), Vector3(0.01, 0.795, -1.25), paint_in)         # передняя часть под склоном
+	# наклонный передний склон кожуха, обтянутый ковром (от площадки пола вверх к горбу)
+	MeshKit.box(root, Vector3(0.405, 0.022, 0.235), Vector3(0.01, 0.9175, -1.23), carpet_tex, Vector3(-0.6435, 0, 0))
 	# ковёр на задней стенке кожуха
-	MeshKit.box(root, Vector3(0.405, 0.25, 0.022), Vector3(0.01, 0.865, -0.552), carpet_tex)
+	MeshKit.box(root, Vector3(0.405, 0.25, 0.022), Vector3(0.01, 0.865, -0.372), carpet_tex)
 
-	# рычаг КПП: на кожухе слева, высокий, с чёрным шаром (ходит по схеме передач)
-	MeshKit.cyl(root, 0.030, 0.036, 0.022, Vector3(-0.115, 1.006, -1.205), plastic_black, Vector3.ZERO, 8)
+	# --- рычаги: тонкие, растут с пола на свободной площадке перед кожухом
+	# рычаг КПП: слева, высокий, с чёрным шаром (ходит по схеме передач)
+	MeshKit.cyl(root, 0.022, 0.028, 0.020, Vector3(-0.135, 0.775, -1.415), plastic_black, Vector3.ZERO, 8)
 	_gear_pivot = Node3D.new()
-	_gear_pivot.position = Vector3(-0.115, 1.0, -1.205)
+	_gear_pivot.position = Vector3(-0.135, 0.778, -1.415)
 	root.add_child(_gear_pivot)
-	MeshKit.cyl(_gear_pivot, 0.013, 0.017, 0.2017, Vector3(-0.015, 0.089, 0.045), paint_in, Vector3(0.468, 0, 0.149), 6)
-	MeshKit.sphere(_gear_pivot, 0.036, Vector3(-0.03, 0.178, 0.090), plastic_black, 10, 6)
-	# рычаг раздатки: короткий, по центру кожуха, в гофрированном чехле
-	MeshKit.cyl(root, 0.011, 0.014, 0.1578, Vector3(0.0225, 1.0675, -1.23), paint_in, Vector3(0.536, 0, -0.0952), 6)
-	MeshKit.cyl(root, 0.026, 0.040, 0.050, Vector3(0.017, 1.0188, -1.2588), plastic_black, Vector3(0.536, 0, -0.0952), 8)
-	MeshKit.cyl(root, 0.019, 0.027, 0.032, Vector3(0.0205, 1.0496, -1.2406), plastic_dark, Vector3(0.536, 0, -0.0952), 8)
-	MeshKit.sphere(root, 0.031, Vector3(0.03, 1.137, -1.188), plastic_black, 10, 6)
+	MeshKit.cyl(_gear_pivot, 0.008, 0.011, 0.4979, Vector3(-0.0075, 0.1985, 0.150), paint_in, Vector3(0.6475, 0, 0.0301), 6)
+	MeshKit.sphere(_gear_pivot, 0.034, Vector3(-0.014, 0.394, 0.297), plastic_black, 10, 6)
+	# рычаг раздатки: по центру, тонкий, в чёрном гофрированном чехле у пола
+	MeshKit.cyl(root, 0.008, 0.0105, 0.4172, Vector3(0.0275, 0.9575, -1.294), paint_in, Vector3(0.5335, 0, -0.036), 6)
+	MeshKit.cyl(root, 0.020, 0.034, 0.085, Vector3(0.0216, 0.8167, -1.377), plastic_black, Vector3(0.5335, 0, -0.036), 8)
+	MeshKit.cyl(root, 0.015, 0.021, 0.045, Vector3(0.0234, 0.8597, -1.352), plastic_dark, Vector3(0.5335, 0, -0.036), 8)
+	MeshKit.sphere(root, 0.028, Vector3(0.035, 1.139, -1.187), plastic_black, 10, 6)
 	# тонкий рычаг справа, с лёгким наклоном вправо
-	MeshKit.cyl(root, 0.009, 0.011, 0.1947, Vector3(0.0775, 1.08, -1.18), paint_in, Vector3(0.602, 0, -0.0771), 6)
-	MeshKit.cyl(root, 0.020, 0.026, 0.020, Vector3(0.07, 1.006, -1.235), plastic_black, Vector3.ZERO, 8)
-	MeshKit.sphere(root, 0.026, Vector3(0.085, 1.163, -1.122), plastic_black, 8, 5)
+	MeshKit.cyl(root, 0.006, 0.008, 0.487, Vector3(0.085, 0.9705, -1.271), paint_in, Vector3(0.6587, 0, -0.0205), 6)
+	MeshKit.cyl(root, 0.014, 0.019, 0.018, Vector3(0.08, 0.774, -1.42), plastic_black, Vector3.ZERO, 8)
+	MeshKit.sphere(root, 0.024, Vector3(0.090, 1.165, -1.120), plastic_black, 8, 5)
 
 	# --- сиденья: чёрный дерматин с серой тканевой вставкой и светлым кантом
 	for sx in [-0.44, 0.46]:
@@ -1096,15 +1097,15 @@ func _process(delta: float) -> void:
 		var gt := Vector3.ZERO
 		match gear:
 			1:
-				gt = Vector3(-0.30, 0.0, 0.26)
+				gt = Vector3(-0.10, 0.0, 0.085)
 			2:
-				gt = Vector3(-0.30, 0.0, -0.26)
+				gt = Vector3(-0.10, 0.0, -0.085)
 			3:
-				gt = Vector3(0.24, 0.0, 0.26)
+				gt = Vector3(0.075, 0.0, 0.085)
 			4:
-				gt = Vector3(0.24, 0.0, -0.26)
+				gt = Vector3(0.075, 0.0, -0.085)
 			-1:
-				gt = Vector3(0.22, 0.0, -0.44)
+				gt = Vector3(0.06, 0.0, -0.15)
 		var gr := 1.0 - exp(-14.0 * delta)
 		_gear_pivot.rotation.x = lerpf(_gear_pivot.rotation.x, gt.x, gr)
 		_gear_pivot.rotation.z = lerpf(_gear_pivot.rotation.z, gt.z, gr)
