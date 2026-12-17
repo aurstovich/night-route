@@ -5,6 +5,8 @@ extends Node
 signal changed
 
 const CONFIG_PATH := "user://settings.cfg"
+const SETTINGS_VERSION := 2
+const DEFAULT_QUALITY := 2  # по умолчанию — максимальное разрешение 960×540
 const RES_OPTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540)]
 const RES_LABELS: Array[String] = ["480×270 · PS1", "640×360 · чётче", "960×540 · максимум"]
 const WINDOWED_SIZE := Vector2i(1600, 900)
@@ -13,7 +15,7 @@ var master_volume: float = 0.85
 var music_volume: float = 0.70
 var sfx_volume: float = 0.85
 var mouse_sensitivity: float = 1.0
-var ps1_quality: int = 0
+var ps1_quality: int = DEFAULT_QUALITY
 var volumetric_fog: bool = true
 var fullscreen: bool = false
 
@@ -136,17 +138,24 @@ func _load() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) != OK:
 		return
+	var ver := int(cfg.get_value("meta", "version", 1))
 	master_volume = clampf(float(cfg.get_value("audio", "master_volume", master_volume)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", music_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", sfx_volume)), 0.0, 1.0)
 	mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", mouse_sensitivity)), 0.3, 2.5)
-	ps1_quality = clampi(int(cfg.get_value("video", "ps1_quality", ps1_quality)), 0, RES_OPTIONS.size() - 1)
 	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+	if ver >= SETTINGS_VERSION:
+		ps1_quality = clampi(int(cfg.get_value("video", "ps1_quality", ps1_quality)), 0, RES_OPTIONS.size() - 1)
+	else:
+		# старые настройки: один раз переводим качество картинки на максимум по умолчанию
+		ps1_quality = DEFAULT_QUALITY
+		_save()
 
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("meta", "version", SETTINGS_VERSION)
 	cfg.set_value("audio", "master_volume", master_volume)
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)

@@ -7,7 +7,7 @@ const PSX_LIT_DOUBLE := preload("res://src/fx/psx_lit_double.gdshader")
 const PSX_UNLIT := preload("res://src/fx/psx_unlit.gdshader")
 const PSX_GLASS := preload("res://src/fx/psx_glass.gdshader")
 const TEX_DIR := "res://assets/textures/"
-const SNAP_RES := Vector2(480.0, 270.0)
+const SNAP_RES := Vector2(960.0, 540.0)
 
 static var _lit_cache: Dictionary = {}
 static var _unlit_cache: Dictionary = {}

@@ -492,8 +492,28 @@ func _drive_inputs(accel: float, brake: float, left: float, right: float, handbr
 
 
 func _release_all_drive() -> void:
-	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake", "clutch"]:
+	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake", "clutch", "interact"]:
 		Input.action_release(a)
+
+
+func _hold_begin(action_name: String) -> void:
+	## Нажать и удерживать действие (реальное событие + удержание в Input).
+	var ev := InputEventAction.new()
+	ev.action = action_name
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	Input.action_press(action_name, 1.0)
+	await get_tree().process_frame
+
+
+func _hold_end(action_name: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action_name
+	ev.pressed = false
+	Input.parse_input_event(ev)
+	Input.action_release(action_name)
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _tap_action(action_name: String) -> void:
@@ -513,6 +533,8 @@ func _tap_action(action_name: String) -> void:
 func _run_flowtest() -> void:
 	await _frames(10)
 	var ok := true
+	var cfg_q0: int = Settings.ps1_quality
+	var cfg_fog0: bool = Settings.volumetric_fog
 	main_menu.visible = false
 	main_menu.start_requested.emit()
 	await _frames(5)
@@ -528,11 +550,18 @@ func _run_flowtest() -> void:
 	await _frames(3)
 	print("[FLOW] key inserted=", van.key_state == 2, " engine_on=", van.engine_on)
 	ok = ok and van.key_state == 2 and not van.engine_on
-	await _tap_action("interact")
+	await _hold_begin("interact")
 	await _frames(20)
 	print("[FLOW] cranking=", van.is_starting(), " engine_on=", van.engine_on)
 	ok = ok and van.is_starting() and not van.engine_on
-	await _frames(130)
+	await _hold_end("interact")
+	await _frames(6)
+	print("[FLOW] released E: cranking=", van.is_starting(), " engine_on=", van.engine_on)
+	ok = ok and not van.is_starting() and not van.engine_on
+	await _hold_begin("interact")
+	await _frames(145)
+	await _hold_end("interact")
+	await _frames(3)
 	print("[FLOW] engine_started_on=", van.engine_on, " ignition=", world.ignition_started, " cold=", van.is_cold(), " temp=%.3f" % van.coolant_temp)
 	ok = ok and van.engine_on and world.ignition_started and van.is_cold()
 	# --- прогрев: на холостых температура растёт
@@ -566,8 +595,10 @@ func _run_flowtest() -> void:
 	await _tap_action("gear_neutral")
 	await _frames(3)
 	ok = ok and van.gear == 0
-	await _tap_action("interact")
+	await _hold_begin("interact")
 	await _frames(145)
+	await _hold_end("interact")
+	await _frames(3)
 	print("[FLOW] restarted engine_on=", van.engine_on, " key=", van.key_state)
 	ok = ok and van.engine_on
 	Input.action_release("clutch")
@@ -668,6 +699,9 @@ func _run_flowtest() -> void:
 	await _frames(4)
 	print("[FLOW] reset_vehicle s_van=", snappedf(world.s_van, 0.1), " engine_on=", world.van.engine_on)
 	ok = ok and world.van.engine_on
+	Settings.set_value("ps1_quality", cfg_q0)
+	Settings.set_value("volumetric_fog", cfg_fog0)
+	await _frames(3)
 	print("[FLOW] RESULT ok=", ok)
 	_exit_app(0 if ok else 3)
 
@@ -704,11 +738,13 @@ func _run_autoplay_plan() -> void:
 	await _frames(8)
 	w._on_interact()
 	await _frames(8)
+	Input.action_press("interact", 1.0)
 	w._on_interact()
 	var start_guard := 0
 	while not w.ignition_started and start_guard < 420:
 		await get_tree().process_frame
 		start_guard += 1
+	Input.action_release("interact")
 	# прогрев на холостых с лёгким газом
 	Input.action_press("accel", 0.35)
 	var warm_guard := 0
@@ -738,13 +774,16 @@ func _run_autoplay_plan() -> void:
 		if not w.ignition_started:
 			_drive_inputs(0, 0, 0, 0, true, true)
 			continue
-		if w.ignition_started and not van.engine_on and not van.is_starting():
+		if w.ignition_started and not van.engine_on:
 			_drive_inputs(0, 0, 0, 0, true, true)
-			w._on_interact()
+			Input.action_press("interact", 1.0)
+			if not van.is_starting():
+				w._on_interact()
 			continue
 		if finish_sent or w.run_finished_flag:
 			_drive_inputs(0, 0, 0, 0, true, true)
 			continue
+		Input.action_release("interact")
 		var s := w.s_van
 		var lat := w.lateral_van
 		var spd := van.linear_velocity.length() * 3.6

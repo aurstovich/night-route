@@ -743,14 +743,14 @@ func _compute_prompt() -> String:
 		return ""
 	if not van.engine_on:
 		if van.is_starting():
-			return "Стартер крутит…"
+			return "Удерживайте [E] — стартер крутит…"
 		match van.key_state:
 			0:
 				return "[E]  Взять ключи с панели"
 			1:
 				return "[E]  Вставить ключ в зажигание"
 			_:
-				return "[E]  Завести двигатель"
+				return "[E]  Завести двигатель (удерживайте)"
 	if _near_dest_for_finish():
 		return "[E]  Завершить рейс"
 	if _can_talk_to_stranger():

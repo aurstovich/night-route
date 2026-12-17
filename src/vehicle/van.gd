@@ -96,6 +96,10 @@ var _needle: Node3D
 var _needle_temp: Node3D
 var _key_dash: Node3D
 var _key_ign: Node3D
+var _gear_pivot: Node3D
+var _pedal_clutch: Node3D
+var _pedal_brake: Node3D
+var _pedal_gas: Node3D
 var _headlights: Array[SpotLight3D] = []
 var _headlight_halos: Array[MeshInstance3D] = []
 var _headlight_lens_mat: ShaderMaterial
@@ -171,15 +175,23 @@ func _build_physics() -> void:
 func _physics_process(delta: float) -> void:
 	# Стартер: прокрутка до схватывания (на холодную дольше)
 	if _starting:
-		_start_timer -= delta
-		rpm = lerpf(rpm, 240.0 + sin(_shake_t * 37.0) * 30.0, 1.0 - exp(-10.0 * delta))
-		if _start_timer <= 0.0:
+		if not (controls_enabled and Input.is_action_pressed("interact")):
+			# ключ отпущен — стартер останавливается
 			_starting = false
-			engine_on = true
-			rpm = 1600.0
+			_start_timer = 0.0
+			rpm = 0.0
 			if _crank_player != null:
 				_crank_player.stop()
-			engine_started.emit()
+		else:
+			_start_timer -= delta
+			rpm = lerpf(rpm, 240.0 + sin(_shake_t * 37.0) * 30.0, 1.0 - exp(-10.0 * delta))
+			if _start_timer <= 0.0:
+				_starting = false
+				engine_on = true
+				rpm = 1600.0
+				if _crank_player != null:
+					_crank_player.stop()
+				engine_started.emit()
 
 	forward_speed = linear_velocity.dot(-global_transform.basis.z)
 	speed_kmh = forward_speed * 3.6
@@ -624,6 +636,13 @@ func _build_visuals() -> void:
 	MeshKit.box(_steer_outer, Vector3(0.17, 0.026, 0.026), Vector3(-0.125, -0.105, 0.0), plastic_black, Vector3(0, 0, 0.22))
 	MeshKit.box(_steer_outer, Vector3(0.155, 0.026, 0.026), Vector3(0.115, -0.105, 0.0), plastic_black, Vector3(0, 0, -0.22))
 
+	# --- педали (сцепление, тормоз, газ): видны при взгляде вниз и нажимаются
+	var pedal_rubber := Models.c(Color(0.085, 0.085, 0.09))
+	var pedal_strip := Models.c(Color(0.03, 0.03, 0.034))
+	_pedal_clutch = _make_pedal(root, Vector3(-0.60, 0.985, -1.385), Vector2(0.080, 0.108), pedal_rubber, pedal_strip, chrome_dull)
+	_pedal_brake = _make_pedal(root, Vector3(-0.475, 0.985, -1.385), Vector2(0.095, 0.120), pedal_rubber, pedal_strip, chrome_dull)
+	_pedal_gas = _make_pedal(root, Vector3(-0.335, 0.965, -1.385), Vector2(0.062, 0.142), pedal_rubber, pedal_strip, chrome_dull)
+
 	# --- моторный кожух с серым ковром и рычагами (передний склон к торпедо)
 	MeshKit.box(root, Vector3(0.40, 0.235, 0.76), Vector3(0.01, 0.8625, -0.94), paint_in)      # горб: y 0.745..0.98, z -1.32..-0.56
 	MeshKit.box(root, Vector3(0.43, 0.020, 0.78), Vector3(0.01, 0.978, -0.94), paint_in_dark)  # буртик
@@ -634,10 +653,13 @@ func _build_visuals() -> void:
 	# ковёр на задней стенке кожуха
 	MeshKit.box(root, Vector3(0.405, 0.25, 0.022), Vector3(0.01, 0.865, -0.552), carpet_tex)
 
-	# рычаг КПП: на кожухе слева, высокий, с чёрным шаром
-	MeshKit.cyl(root, 0.013, 0.017, 0.2017, Vector3(-0.13, 1.089, -1.16), paint_in, Vector3(0.468, 0, 0.149), 6)
+	# рычаг КПП: на кожухе слева, высокий, с чёрным шаром (ходит по схеме передач)
 	MeshKit.cyl(root, 0.030, 0.036, 0.022, Vector3(-0.115, 1.006, -1.205), plastic_black, Vector3.ZERO, 8)
-	MeshKit.sphere(root, 0.036, Vector3(-0.145, 1.178, -1.115), plastic_black, 10, 6)
+	_gear_pivot = Node3D.new()
+	_gear_pivot.position = Vector3(-0.115, 1.0, -1.205)
+	root.add_child(_gear_pivot)
+	MeshKit.cyl(_gear_pivot, 0.013, 0.017, 0.2017, Vector3(-0.015, 0.089, 0.045), paint_in, Vector3(0.468, 0, 0.149), 6)
+	MeshKit.sphere(_gear_pivot, 0.036, Vector3(-0.03, 0.178, 0.090), plastic_black, 10, 6)
 	# рычаг раздатки: короткий, по центру кожуха, в гофрированном чехле
 	MeshKit.cyl(root, 0.011, 0.014, 0.1578, Vector3(0.0225, 1.0675, -1.23), paint_in, Vector3(0.536, 0, -0.0952), 6)
 	MeshKit.cyl(root, 0.026, 0.040, 0.050, Vector3(0.017, 1.0188, -1.2588), plastic_black, Vector3(0.536, 0, -0.0952), 8)
@@ -716,6 +738,23 @@ func _build_visuals() -> void:
 	_cab_light.shadow_enabled = false
 	_cab_light.light_specular = 0.0
 	root.add_child(_cab_light)
+
+
+func _make_pedal(parent: Node3D, pos: Vector3, pad_size: Vector2, pad_mat: Material, strip_mat: Material, arm_mat: Material) -> Node3D:
+	## Педаль на шарнире: поворот pivot.rotation.x «нажимает» её от водителя к щиту.
+	var pivot := Node3D.new()
+	pivot.position = pos
+	pivot.rotation.x = 0.18
+	parent.add_child(pivot)
+	# рычаг вверх к кронштейну под торпедо
+	MeshKit.box(pivot, Vector3(0.016, 0.15, 0.016), Vector3(0, -0.005, -0.010), arm_mat, Vector3(0.18, 0, 0))
+	# площадка педали (лицом к водителю)
+	MeshKit.box(pivot, Vector3(pad_size.x, pad_size.y, 0.016), Vector3(0, -0.11, 0.012), pad_mat, Vector3(-0.22, 0, 0))
+	# резиновые полоски на площадке
+	for k in 3:
+		var ly := -0.11 - pad_size.y * 0.27 + float(k) * pad_size.y * 0.27
+		MeshKit.box(pivot, Vector3(pad_size.x * 0.82, 0.011, 0.007), Vector3(0, ly, 0.024), strip_mat, Vector3(-0.22, 0, 0))
+	return pivot
 
 
 func _build_camera() -> void:
@@ -1043,6 +1082,32 @@ func _process(delta: float) -> void:
 	if _key_ign != null:
 		var key_turn := -0.55 if _starting else 0.0
 		_key_ign.rotation.z = lerpf(_key_ign.rotation.z, key_turn, 1.0 - exp(-14.0 * delta))
+	# Педали: сцепление (Shift), тормоз (S), газ (W) — визуально нажимаются
+	if _pedal_clutch != null:
+		var c_vis := 1.0 if (controls_enabled and Input.is_action_pressed("clutch")) else 0.0
+		var b_vis := Input.get_action_strength("brake") if controls_enabled else 0.0
+		var g_vis := Input.get_action_strength("accel") if controls_enabled else 0.0
+		var pr := 1.0 - exp(-18.0 * delta)
+		_pedal_clutch.rotation.x = lerpf(_pedal_clutch.rotation.x, 0.18 + c_vis * 0.36, pr)
+		_pedal_brake.rotation.x = lerpf(_pedal_brake.rotation.x, 0.18 + clampf(b_vis, 0.0, 1.0) * 0.32, pr)
+		_pedal_gas.rotation.x = lerpf(_pedal_gas.rotation.x, 0.18 + clampf(g_vis, 0.0, 1.0) * 0.30, pr)
+	# Рычаг КПП: ходит по схеме передач (N — нейтраль, 1/2 — вперёд, 3/4 — назад, R — вправо-назад)
+	if _gear_pivot != null:
+		var gt := Vector3.ZERO
+		match gear:
+			1:
+				gt = Vector3(-0.30, 0.0, 0.26)
+			2:
+				gt = Vector3(-0.30, 0.0, -0.26)
+			3:
+				gt = Vector3(0.24, 0.0, 0.26)
+			4:
+				gt = Vector3(0.24, 0.0, -0.26)
+			-1:
+				gt = Vector3(0.22, 0.0, -0.44)
+		var gr := 1.0 - exp(-14.0 * delta)
+		_gear_pivot.rotation.x = lerpf(_gear_pivot.rotation.x, gt.x, gr)
+		_gear_pivot.rotation.z = lerpf(_gear_pivot.rotation.z, gt.z, gr)
 	# Подсветка кабины: горит, когда активна
 	if _cab_light != null and cab_camera != null:
 		_cab_light.visible = cab_camera.current or engine_on
