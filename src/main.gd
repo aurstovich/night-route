@@ -132,6 +132,7 @@ func _connect_signals() -> void:
 	results_screen.quit_requested.connect(_quit)
 
 	world.prompt_changed.connect(func(text: String) -> void: hud.set_prompt(text))
+	world.van.warning.connect(func(text: String) -> void: hud.show_warning(text))
 	world.tutorial_requested.connect(func(dur: float) -> void: hud.show_tutorial(dur))
 	world.subtitle_requested.connect(func(speaker: String, text: String, dur: float) -> void: hud.show_subtitle(speaker, text, dur))
 	world.radio_toast_requested.connect(func(text: String) -> void: hud.show_radio_toast(text))
@@ -292,6 +293,11 @@ func _set_streams_paused(paused: bool) -> void:
 func _set_post_fade(v: float) -> void:
 	if post_material != null:
 		post_material.set_shader_parameter("fade", clampf(v, 0.0, 1.0))
+
+
+func _process(_delta: float) -> void:
+	if world != null and world.mode == World.Mode.RUN and hud.visible:
+		hud.set_vehicle_status(world.van.get_status())
 
 
 func _on_settings_changed() -> void:
@@ -458,7 +464,11 @@ func _wait(sec: float) -> void:
 
 
 # ================================================================ АВТОПИЛОТ (СКВОЗНОЙ ПРОГОН)
-func _drive_inputs(accel: float, brake: float, left: float, right: float, handbrake: bool) -> void:
+func _drive_inputs(accel: float, brake: float, left: float, right: float, handbrake: bool, clutch: bool = false) -> void:
+	if clutch:
+		Input.action_press("clutch", 1.0)
+	else:
+		Input.action_release("clutch")
 	if accel > 0.02:
 		Input.action_press("accel", clampf(accel, 0.0, 1.0))
 	else:
@@ -482,7 +492,7 @@ func _drive_inputs(accel: float, brake: float, left: float, right: float, handbr
 
 
 func _release_all_drive() -> void:
-	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake"]:
+	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake", "clutch"]:
 		Input.action_release(a)
 
 
@@ -508,10 +518,92 @@ func _run_flowtest() -> void:
 	await _frames(5)
 	print("[FLOW] started state=", state, " menu_hidden=", not main_menu.visible, " hud=", hud.visible)
 	ok = ok and state == "playing" and not main_menu.visible
+	var van: Van = world.van
+	# --- ключи -> замок зажигания -> стартер (заводится не сразу)
 	await _tap_action("interact")
+	await _frames(3)
+	print("[FLOW] keys taken=", van.key_state == 1, " engine_on=", van.engine_on)
+	ok = ok and van.key_state == 1 and not van.engine_on
+	await _tap_action("interact")
+	await _frames(3)
+	print("[FLOW] key inserted=", van.key_state == 2, " engine_on=", van.engine_on)
+	ok = ok and van.key_state == 2 and not van.engine_on
+	await _tap_action("interact")
+	await _frames(20)
+	print("[FLOW] cranking=", van.is_starting(), " engine_on=", van.engine_on)
+	ok = ok and van.is_starting() and not van.engine_on
+	await _frames(130)
+	print("[FLOW] engine_started_on=", van.engine_on, " ignition=", world.ignition_started, " cold=", van.is_cold(), " temp=%.3f" % van.coolant_temp)
+	ok = ok and van.engine_on and world.ignition_started and van.is_cold()
+	# --- прогрев: на холостых температура растёт
+	var t0: float = van.coolant_temp
+	await _frames(90)
+	print("[FLOW] warmup temp %.3f -> %.3f" % [t0, van.coolant_temp])
+	ok = ok and van.coolant_temp > t0 + 0.02
+	# --- сцепление и передачи
+	await _tap_action("gear_1")
+	await _frames(2)
+	print("[FLOW] gear without clutch=", van.gear)
+	ok = ok and van.gear == 0
+	Input.action_press("clutch", 1.0)
+	await _frames(3)
+	await _tap_action("gear_1")
+	await _frames(3)
+	print("[FLOW] gear with clutch=", van.gear, " clutch_pressed=", van.clutch_pressed)
+	ok = ok and van.gear == 1 and van.clutch_pressed
+	# бросили сцепление без газа на передаче — двигатель глохнет
+	Input.action_release("clutch")
+	await _frames(50)
+	print("[FLOW] stall: engine_on=", van.engine_on, " gear=", van.gear)
+	ok = ok and not van.engine_on and not van.is_starting()
+	# на передаче без выжатого сцепления стартер не крутит
+	await _tap_action("interact")
+	await _frames(5)
+	print("[FLOW] restart in gear w/o clutch: starting=", van.is_starting(), " engine_on=", van.engine_on)
+	ok = ok and not van.is_starting() and not van.engine_on
+	Input.action_press("clutch", 1.0)
+	await _frames(3)
+	await _tap_action("gear_neutral")
+	await _frames(3)
+	ok = ok and van.gear == 0
+	await _tap_action("interact")
+	await _frames(145)
+	print("[FLOW] restarted engine_on=", van.engine_on, " key=", van.key_state)
+	ok = ok and van.engine_on
+	Input.action_release("clutch")
+	await _frames(3)
+	# ждём полного прогрева (на холостых ~14 с)
+	var guard := 0
+	while van.is_cold() and guard < 1500:
+		await _frames(10)
+		guard += 10
+	print("[FLOW] warmed_up=", not van.is_cold(), " temp=%.3f" % van.coolant_temp, " extra_frames=", guard)
+	ok = ok and not van.is_cold()
+	# трогаемся на первой передаче
+	Input.action_press("clutch", 1.0)
+	await _frames(2)
+	await _tap_action("gear_1")
+	await _frames(2)
+	Input.action_press("accel", 0.7)
+	await _frames(2)
+	Input.action_release("clutch")
 	await _frames(75)
-	print("[FLOW] engine_on=", world.van.engine_on, " ignition=", world.ignition_started)
-	ok = ok and world.van.engine_on and world.ignition_started
+	var v1: float = van.speed_kmh
+	Input.action_release("accel")
+	Input.action_press("brake", 0.8)
+	Input.action_press("clutch", 1.0)
+	await _frames(70)
+	Input.action_release("brake")
+	Input.action_release("clutch")
+	await _frames(4)
+	print("[FLOW] drive: speed=%.1f km/h, after brake=%.1f, engine_on=%s" % [v1, van.speed_kmh, str(van.engine_on)])
+	ok = ok and v1 > 6.0 and van.engine_on
+	Input.action_press("clutch", 1.0)
+	await _frames(2)
+	await _tap_action("gear_neutral")
+	await _frames(2)
+	Input.action_release("clutch")
+	await _frames(4)
 	# 2b. дворники: R выключает и снова включает
 	var wip0: bool = world.van.wipers_on
 	await _tap_action("wipers")
@@ -607,8 +699,25 @@ func _run_autoplay_plan() -> void:
 	var total_len := route.total_length
 	await _frames(12)
 	_release_all_drive()
-	# E — завести двигатель
+	# ключи → замок зажигания → стартер
 	w._on_interact()
+	await _frames(8)
+	w._on_interact()
+	await _frames(8)
+	w._on_interact()
+	var start_guard := 0
+	while not w.ignition_started and start_guard < 420:
+		await get_tree().process_frame
+		start_guard += 1
+	# прогрев на холостых с лёгким газом
+	Input.action_press("accel", 0.35)
+	var warm_guard := 0
+	while van.is_cold() and warm_guard < 2400:
+		await get_tree().process_frame
+		warm_guard += 1
+	_release_all_drive()
+	await _frames(4)
+	print("[AUTO] startup: engine=%s ignition=%s warm=%.1fs temp=%.2f" % [str(van.engine_on), str(w.ignition_started), warm_guard / 60.0, van.coolant_temp])
 	var game_t := 0.0
 	var last_log := -100.0
 	var stalled_cd := 0.0
@@ -627,10 +736,14 @@ func _run_autoplay_plan() -> void:
 		if state == "results":
 			break
 		if not w.ignition_started:
-			_drive_inputs(0, 0, 0, 0, true)
+			_drive_inputs(0, 0, 0, 0, true, true)
+			continue
+		if w.ignition_started and not van.engine_on and not van.is_starting():
+			_drive_inputs(0, 0, 0, 0, true, true)
+			w._on_interact()
 			continue
 		if finish_sent or w.run_finished_flag:
-			_drive_inputs(0, 0, 0, 0, true)
+			_drive_inputs(0, 0, 0, 0, true, true)
 			continue
 		var s := w.s_van
 		var lat := w.lateral_van
@@ -676,7 +789,7 @@ func _run_autoplay_plan() -> void:
 
 		if w.dialog_active:
 			switches["dialog"] += delta
-			_drive_inputs(0, 0, 0, 0, true)
+			_drive_inputs(0, 0, 0, 0, true, true)
 			continue
 
 		var target_kmh := 26.0
@@ -684,7 +797,7 @@ func _run_autoplay_plan() -> void:
 		if stop_for == "stalled":
 			var dman := Vector2(van.global_position.x - w.stalled.man_world_pos.x, van.global_position.z - w.stalled.man_world_pos.z).length()
 			if w._can_talk_to_stranger() and stalled_cd <= 0.0:
-				_drive_inputs(0, 0, 0, 0, true)
+				_drive_inputs(0, 0, 0, 0, true, true)
 				w._on_interact()
 				stalled_cd = 1.5
 				if prev_phase != "dialog":
@@ -708,14 +821,14 @@ func _run_autoplay_plan() -> void:
 		if stop_for == "dest":
 			var dp := Vector2(van.global_position.x - w._dest_point.x, van.global_position.z - w._dest_point.z).length()
 			if w._near_dest_for_finish() and not finish_sent and stalled_cd <= 0.0:
-				_drive_inputs(0, 0, 0, 0, true)
+				_drive_inputs(0, 0, 0, 0, true, true)
 				w._on_interact()
 				finish_sent = true
 				stalled_cd = 5.0
 				print("[AUTO] t=%.1f: финиш у магазина (s=%.1f, dist=%.1f)" % [game_t, s, dp])
 				continue
 			if finish_sent:
-				_drive_inputs(0, 0, 0, 0, true)
+				_drive_inputs(0, 0, 0, 0, true, true)
 				continue
 			target_kmh = 0.0 if dp <= 6.0 else 12.0
 			handbrake = dp <= 6.0
@@ -748,7 +861,37 @@ func _run_autoplay_plan() -> void:
 				brake = clampf((spd - target_kmh) * 0.045, 0.15, 0.55)
 			else:
 				accel = 0.14
-		_drive_inputs(accel, brake, maxf(steer_cmd, 0.0), maxf(-steer_cmd, 0.0), handbrake)
+		# авто-КПП для тестового автопилота: сцепление + передачи по скорости
+		var want_gear: int = van.gear
+		if want_gear <= 0:
+			want_gear = 1
+		elif want_gear == 1 and spd > 13.5:
+			want_gear = 2
+		elif want_gear == 2:
+			if spd > 24.5:
+				want_gear = 3
+			elif spd < 8.0:
+				want_gear = 1
+		elif want_gear == 3:
+			if spd > 38.0:
+				want_gear = 4
+			elif spd < 19.0:
+				want_gear = 2
+		elif want_gear == 4 and spd < 31.0:
+			want_gear = 3
+		if target_kmh <= 0.1:
+			want_gear = 1
+		var hold_clutch: bool = handbrake or target_kmh <= 0.1 or brake > 0.05
+		if spd < 4.0 and accel < 0.25:
+			hold_clutch = true
+		if van.gear != want_gear:
+			hold_clutch = true
+		if van.engine_on and not van.is_starting() and van.gear != want_gear:
+			_drive_inputs(accel, brake, maxf(steer_cmd, 0.0), maxf(-steer_cmd, 0.0), handbrake, true)
+			await get_tree().process_frame
+			van.shift_to(want_gear)
+			continue
+		_drive_inputs(accel, brake, maxf(steer_cmd, 0.0), maxf(-steer_cmd, 0.0), handbrake, hold_clutch)
 
 		if game_t - last_log >= 25.0:
 			last_log = game_t

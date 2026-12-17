@@ -9,7 +9,13 @@ var _sub_text: Label
 var _toast_panel: PanelContainer
 var _toast_label: Label
 var _tutorial_panel: PanelContainer
+var _status_panel: PanelContainer
+var _status_gear: Label
+var _status_clutch: Label
+var _status_engine: Label
+var _warn_label: Label
 
+var _warn_timer := 0.0
 var _sub_queue: Array[Dictionary] = []
 var _sub_timer := 0.0
 var _sub_active := false
@@ -97,9 +103,9 @@ func _build() -> void:
 	_tutorial_panel.anchor_top = 0.0
 	_tutorial_panel.anchor_bottom = 0.0
 	_tutorial_panel.offset_left = 48.0
-	_tutorial_panel.offset_right = 1060.0
+	_tutorial_panel.offset_right = 1160.0
 	_tutorial_panel.offset_top = 36.0
-	_tutorial_panel.offset_bottom = 188.0
+	_tutorial_panel.offset_bottom = 242.0
 	_tutorial_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.015, 0.022, 0.035, 0.62), Color(0.42, 0.36, 0.28, 0.45), 1, 20))
 	add_child(_tutorial_panel)
 	var tvb := VBoxContainer.new()
@@ -107,13 +113,56 @@ func _build() -> void:
 	tvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tutorial_panel.add_child(tvb)
 	for line in [
-		"W / S — газ и тормоз     A / D — руль",
-		"F — свет (ближний / дальний)     Q — волна радио     R — дворники",
-		"Пробел — ручник     E — заглушить     Backspace — вернуть на дорогу",
+		"W / S — газ и тормоз     A / D — руль     Пробел — ручник     Backspace — вернуть на дорогу",
+		"E — взять ключи · вставить в замок · завести · заглушить     F — свет     Q — радио     R — дворники",
+		"Shift — сцепление (зажать)     1 – 4 — передачи     Z — задний ход     N — нейтраль",
+		"Зимой двигатель заводится не сразу — прогрейте его, прежде чем ехать",
 	]:
-		var l := UiKit.label(line, 23, Color(0.82, 0.84, 0.86))
+		var l := UiKit.label(line, 22, Color(0.82, 0.84, 0.86))
 		tvb.add_child(l)
 	_tutorial_panel.visible = false
+
+	# --- статус машины (справа внизу): передача, сцепление, двигатель
+	_status_panel = PanelContainer.new()
+	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_panel.anchor_left = 1.0
+	_status_panel.anchor_right = 1.0
+	_status_panel.anchor_top = 0.0
+	_status_panel.anchor_bottom = 0.0
+	_status_panel.offset_left = -560.0
+	_status_panel.offset_right = -36.0
+	_status_panel.offset_top = 118.0
+	_status_panel.offset_bottom = 280.0
+	_status_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.012, 0.018, 0.03, 0.62), Color(0.42, 0.34, 0.24, 0.45), 1, 16))
+	add_child(_status_panel)
+	var svb := VBoxContainer.new()
+	svb.add_theme_constant_override("separation", 7)
+	svb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_panel.add_child(svb)
+	_status_gear = UiKit.label("ПЕРЕДАЧА  N", 24, UiKit.AMBER, true)
+	svb.add_child(_status_gear)
+	_status_clutch = UiKit.label("СЦЕПЛЕНИЕ  отпущено", 21, Color(0.78, 0.80, 0.82))
+	svb.add_child(_status_clutch)
+	_status_engine = UiKit.label("ДВИГАТЕЛЬ  заглушен", 21, Color(0.78, 0.80, 0.82))
+	svb.add_child(_status_engine)
+	_status_panel.visible = false
+
+	# --- предупреждение по центру над подсказкой
+	_warn_label = UiKit.label("", 27, Color(1.0, 0.64, 0.30))
+	_warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_warn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_warn_label.anchor_left = 0.0
+	_warn_label.anchor_right = 1.0
+	_warn_label.anchor_top = 1.0
+	_warn_label.anchor_bottom = 1.0
+	_warn_label.offset_left = 0.0
+	_warn_label.offset_right = 0.0
+	_warn_label.offset_top = -178.0
+	_warn_label.offset_bottom = -126.0
+	_warn_label.add_theme_constant_override("outline_size", 9)
+	_warn_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_warn_label.visible = false
+	add_child(_warn_label)
 
 
 func reset() -> void:
@@ -128,6 +177,11 @@ func reset() -> void:
 	_tutorial_timer = 0.0
 	if _tutorial_panel != null:
 		_tutorial_panel.visible = false
+	_warn_timer = 0.0
+	if _warn_label != null:
+		_warn_label.visible = false
+	if _status_panel != null:
+		_status_panel.visible = false
 	_set_prompt("")
 
 
@@ -140,6 +194,46 @@ func _set_prompt(text: String) -> void:
 		return
 	_prompt_label.text = text
 	_prompt_label.visible = text != ""
+
+
+func show_warning(text: String, duration: float = 2.4) -> void:
+	if _warn_label == null:
+		return
+	_warn_label.text = text
+	_warn_label.visible = true
+	_warn_timer = duration
+
+
+func set_vehicle_status(st: Dictionary) -> void:
+	if _status_panel == null:
+		return
+	_status_panel.visible = true
+	var g: int = int(st.get("gear", 0))
+	var gname := "N"
+	if g == -1:
+		gname = "R"
+	elif g > 0:
+		gname = "%d" % g
+	_status_gear.text = "ПЕРЕДАЧА  " + gname
+	var cl: bool = bool(st.get("clutch_pressed", false))
+	_status_clutch.text = "СЦЕПЛЕНИЕ  " + ("ВЫЖАТО" if cl else "отпущено")
+	_status_clutch.add_theme_color_override("font_color", UiKit.AMBER if cl else Color(0.72, 0.74, 0.76))
+	var running: bool = bool(st.get("engine_on", false))
+	var cranking: bool = bool(st.get("cranking", false))
+	if cranking:
+		_status_engine.text = "ДВИГАТЕЛЬ  стартер…"
+		_status_engine.add_theme_color_override("font_color", UiKit.AMBER)
+	elif not running:
+		_status_engine.text = "ДВИГАТЕЛЬ  заглушен"
+		_status_engine.add_theme_color_override("font_color", Color(0.72, 0.74, 0.76))
+	elif bool(st.get("cold", false)):
+		var t: float = float(st.get("temp", 0.0))
+		var pct := int(clampf((t - 0.10) / (0.40 - 0.10), 0.0, 1.0) * 100.0)
+		_status_engine.text = "ДВИГАТЕЛЬ  холодный · прогрев %d%%" % pct
+		_status_engine.add_theme_color_override("font_color", Color(0.96, 0.68, 0.34))
+	else:
+		_status_engine.text = "ДВИГАТЕЛЬ  прогрет"
+		_status_engine.add_theme_color_override("font_color", Color(0.68, 0.88, 0.62))
 
 
 func show_subtitle(speaker: String, text: String, duration: float) -> void:
@@ -201,3 +295,7 @@ func _process(delta: float) -> void:
 			_tutorial_panel.modulate.a = clampf(_tutorial_timer / 0.9, 0.0, 1.0)
 			if _tutorial_timer <= 0.0:
 				_tutorial_panel.visible = false
+	if _warn_timer > 0.0:
+		_warn_timer -= delta
+		if _warn_timer <= 0.0 and _warn_label != null:
+			_warn_label.visible = false

@@ -331,8 +331,7 @@ func begin_run() -> void:
 	van.reset_look()
 	van.controls_enabled = true
 	van.look_enabled = true
-	van.engine_on = false
-	van.set_lights(0)
+	van.prepare_cold_start()
 	radio.start_run()
 	if _wind != null:
 		_wind.volume_db = -14.0
@@ -340,7 +339,7 @@ func begin_run() -> void:
 	_set_fade(1.0)
 	var tw := create_tween()
 	tw.tween_method(_set_fade, 1.0, 0.0, 1.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_emit_prompt("[E]  Завести двигатель")
+	_emit_prompt("[E]  Взять ключи с панели")
 
 
 func _reset_run_state() -> void:
@@ -396,12 +395,30 @@ func handle_action_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("interact"):
 		_on_interact()
 		return true
+	elif event.is_action_pressed("gear_1"):
+		_try_gear(1)
+		return true
+	elif event.is_action_pressed("gear_2"):
+		_try_gear(2)
+		return true
+	elif event.is_action_pressed("gear_3"):
+		_try_gear(3)
+		return true
+	elif event.is_action_pressed("gear_4"):
+		_try_gear(4)
+		return true
+	elif event.is_action_pressed("gear_reverse"):
+		_try_gear(-1)
+		return true
+	elif event.is_action_pressed("gear_neutral"):
+		_try_gear(0)
+		return true
 	elif event.is_action_pressed("lights"):
 		if van.engine_on:
 			van.toggle_lights()
 		return true
 	elif event.is_action_pressed("radio"):
-		if van.engine_on:
+		if van.engine_on or van.key_state >= 2:
 			radio.cycle_wave()
 		return true
 	elif event.is_action_pressed("wipers"):
@@ -414,13 +431,23 @@ func handle_action_input(event: InputEvent) -> bool:
 	return false
 
 
+func _try_gear(g: int) -> void:
+	if not van.controls_enabled:
+		return
+	van.shift_to(g)
+
+
 func _on_interact() -> void:
 	if van.is_starting():
 		return
 	if not van.engine_on:
-		van.start_engine()
-		van.controls_enabled = true
-		van.set_lights(1)
+		match van.key_state:
+			0:
+				van.take_keys()
+			1:
+				van.insert_key()
+			_:
+				van.start_engine()
 		return
 	if _near_dest_for_finish():
 		_finish_run()
@@ -479,6 +506,8 @@ func _on_engine_started() -> void:
 	if mode != Mode.RUN:
 		return
 	ignition_started = true
+	if van.lights_mode == 0:
+		van.set_lights(1)
 	tutorial_requested.emit(26.0)
 	_delayed_intro()
 
@@ -593,7 +622,8 @@ func _process(delta: float) -> void:
 	else:
 		_update_run(delta)
 		if mode == Mode.RUN:
-			radio.set_powered(van.engine_on and not run_finished_flag)
+			var radio_on := (van.engine_on or (van.key_state >= 2 and not van.is_starting())) and not run_finished_flag
+			radio.set_powered(radio_on)
 			if crossing != null:
 				radio.set_interference(1.0 if crossing.is_interference_active() else 0.0)
 		elif mode == Mode.ENDING:
@@ -713,8 +743,14 @@ func _compute_prompt() -> String:
 		return ""
 	if not van.engine_on:
 		if van.is_starting():
-			return ""
-		return "[E]  Завести двигатель"
+			return "Стартер крутит…"
+		match van.key_state:
+			0:
+				return "[E]  Взять ключи с панели"
+			1:
+				return "[E]  Вставить ключ в зажигание"
+			_:
+				return "[E]  Завести двигатель"
 	if _near_dest_for_finish():
 		return "[E]  Завершить рейс"
 	if _can_talk_to_stranger():
@@ -800,7 +836,7 @@ func debug_clear_camera() -> void:
 func debug_teleport_run(s: float, lateral: float = 0.0, lights: int = 1) -> void:
 	_reset_van_on_route(s, lateral)
 	ignition_started = true
-	van.engine_on = true
+	van.debug_set_running()
 	van.controls_enabled = true
 	van.look_enabled = true
 	van.set_lights(lights)

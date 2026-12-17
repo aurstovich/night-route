@@ -4,7 +4,7 @@ extends SceneTree
 func _initialize() -> void:
 	var has_error := false
 	var dirs := {
-		"res://assets/audio/sfx": ["engine_loop.wav", "engine_start.wav", "engine_stop.wav", "tire_snow_loop.wav", "wind_loop.wav", "radio_static_loop.wav", "radio_tune.wav", "roger_beep.wav", "hazard_tick.wav", "train_clatter_loop.wav", "train_horn.wav", "lamp_buzz_loop.wav", "ui_click.wav", "wiper_sweep.wav", "cabin_rattle_loop.wav"],
+		"res://assets/audio/sfx": ["engine_loop.wav", "engine_start.wav", "engine_stop.wav", "tire_snow_loop.wav", "wind_loop.wav", "radio_static_loop.wav", "radio_tune.wav", "roger_beep.wav", "hazard_tick.wav", "train_clatter_loop.wav", "train_horn.wav", "lamp_buzz_loop.wav", "ui_click.wav", "wiper_sweep.wav", "cabin_rattle_loop.wav", "engine_crank.wav", "key_jingle.wav"],
 		"res://assets/audio/music": ["radio_zarya.ogg", "radio_doroga.ogg", "radio_empty.ogg", "music_ending.ogg"],
 		"res://assets/audio/voice": ["disp_intro.wav", "disp_road.wav", "disp_passed.wav", "disp_village.wav", "disp_final.wav", "stranger_1.wav", "stranger_2.wav", "stranger_3.wav"],
 	}

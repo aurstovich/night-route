@@ -32,7 +32,7 @@ func _kmh() -> float:
 
 
 func _release_all() -> void:
-	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake"]:
+	for a in ["accel", "brake", "steer_left", "steer_right", "handbrake", "clutch"]:
 		Input.action_release(a)
 
 
@@ -50,13 +50,20 @@ func _throttle(target_kmh: float) -> void:
 func _physics_process(delta: float) -> void:
 	frames += 1
 	if frames == 90:
-		van.engine_on = true
+		van.debug_set_running()
 		van.controls_enabled = true
+		Input.action_press("clutch", 1.0)
+		van.shift_to(1)
+		Input.action_release("clutch")
 		phase = 1
 		phase_frames = 0
 	if phase == 1:
 		phase_frames += 1
 		_throttle(30.0)
+		if van.gear == 1 and _kmh() > 13.5:
+			Input.action_press("clutch", 1.0)
+			van.shift_to(2)
+			Input.action_release("clutch")
 		Input.action_release("steer_left")
 		Input.action_release("steer_right")
 		if phase_frames % 60 == 0:
@@ -88,6 +95,7 @@ func _physics_process(delta: float) -> void:
 			_brake_time = -1.0
 			_start_pos = van.position
 			Input.action_release("accel")
+			Input.action_press("clutch", 1.0)
 			Input.action_press("brake", 1.0)
 	elif phase == 4:
 		phase_frames += 1
@@ -108,11 +116,15 @@ func _physics_process(delta: float) -> void:
 			phase_frames = 0
 	elif phase == 5:
 		phase_frames += 1
-		if phase_frames == 40:
-			Input.action_press("brake", 1.0)
+		if phase_frames == 30:
+			Input.action_press("clutch", 1.0)
+			van.shift_to(-1)
+			Input.action_press("accel", 0.6)
+		if phase_frames == 36:
+			Input.action_release("clutch")
 		if phase_frames % 60 == 0 and phase_frames >= 60:
 			var fwd_kmh2 := van.linear_velocity.dot(-van.global_transform.basis.z) * 3.6
-			print("PHASE5 reverse (%.1fs): v_forward=%.1f km/h" % [phase_frames / 60.0, fwd_kmh2])
+			print("PHASE5 reverse (%.1fs): v_forward=%.1f km/h gear=%d" % [phase_frames / 60.0, fwd_kmh2, van.gear])
 		if phase_frames >= 240:
 			_release_all()
 			get_tree().quit(0)

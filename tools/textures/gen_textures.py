@@ -580,9 +580,11 @@ def gen_cluster_uaz():
                 col = (86, 148, 212) if k < 2 else ((198, 60, 44) if k > 6 else (222, 216, 194))
             d.line([gx + math.cos(a) * (gr - 8), gy + math.sin(a) * (gr - 8),
                     gx + math.cos(a) * (gr - 26), gy + math.sin(a) * (gr - 26)], fill=col, width=6)
-        draw_digit(d, (gx, gy + 36), "Б" if kind == "fuel" else "T", 48, (184, 178, 158))
-        ndl = math.radians(248 if kind == "fuel" else 252)
-        d.line([gx, gy, gx + math.cos(ndl) * (gr - 24), gy + math.sin(ndl) * (gr - 24)], fill=(240, 232, 204), width=8)
+        draw_digit(d, (gx, gy + 40), "Б" if kind == "fuel" else "T", 46, (184, 178, 158))
+        # стрелка топлива запечена в текстуру; стрелка температуры — отдельная 3D-стрелка (прогрев)
+        if kind == "fuel":
+            ndl = math.radians(248)
+            d.line([gx, gy, gx + math.cos(ndl) * (gr - 24), gy + math.sin(ndl) * (gr - 24)], fill=(240, 232, 204), width=8)
         d.ellipse([gx - 9, gy - 9, gx + 9, gy + 9], fill=(72, 72, 66))
 
     small_dial(668, 130, 86, "fuel")

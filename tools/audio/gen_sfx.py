@@ -261,6 +261,67 @@ def make_engine_stop(rng):
     return normalize_peak(x, -3.0)
 
 
+def make_engine_crank(rng):
+    """Бесшовный луп 2.0 с: стартер прокручивает холодный дизель («рух-рух-рух»)."""
+    dur = 2.0
+    N = int(dur * SR)
+    t = np.arange(N) / SR
+    # 3 об/с -> 6 оборотов за 2 с; 2 такта сжатия на оборот -> пульсация 12 Гц (24 цикла)
+    comp = 0.5 + 0.5 * np.sin(2.0 * np.pi * 12.0 * t - 0.6)
+    comp_p = comp ** 1.7
+    # наждачный вой стартера (170 Гц = 340 циклов) с просадкой на сжатии
+    phi_m = 2.0 * np.pi * 170.0 * t
+    whine = (np.sin(phi_m) + 0.46 * np.sin(2.0 * phi_m + 0.5)
+             + 0.24 * np.sin(3.0 * phi_m + 1.1) + 0.12 * np.sin(4.0 * phi_m + 0.2)
+             + 0.06 * np.sin(6.0 * phi_m + 0.7) + 0.04 * np.sin(8.0 * phi_m + 1.5))
+    whine *= (0.50 + 0.50 * comp_p)
+    whine = whine / max(rms(whine), 1e-12) * 0.42
+    # низкие «толчки» поршней
+    thump = (0.55 * np.sin(2.0 * np.pi * 30.0 * t + 0.4)
+             + 0.32 * np.sin(2.0 * np.pi * 60.0 * t + 1.2)
+             + 0.18 * np.sin(2.0 * np.pi * 90.0 * t + 2.1))
+    thump *= (0.30 + 0.70 * comp_p)
+    thump = thump / max(rms(thump), 1e-12) * 0.46
+    # шум щёток/шестерён и глухой шорох впуска
+    nz_hi = circ_noise(rng, N, hp=520, lp=2800, hp_order=2, lp_order=2) * (0.5 + 0.5 * comp_p) * 0.17
+    nz_lo = circ_noise(rng, N, hp=42, lp=320, hp_order=2, lp_order=2) * (0.4 + 0.6 * comp_p) * 0.25
+    x = whine + thump + nz_hi + nz_lo
+    x = fft_filter(x, hp=30, lp=3600, hp_order=2, lp_order=2, circular=True)
+    x /= peak(x)
+    x = np.tanh(1.5 * x) / np.tanh(1.5)
+    x -= np.mean(x)
+    return normalize_peak(x, -5.0)
+
+
+def make_key_jingle(rng):
+    """0.68 с: связка ключей звякает, когда её берут или вставляют в замок."""
+    T = 0.68
+    N = int(T * SR)
+    t = np.arange(N) / SR
+    y = np.zeros(N)
+    times = [0.01, 0.065, 0.125, 0.185, 0.265, 0.335, 0.425]
+    for k, t0 in enumerate(times):
+        amp = rng.uniform(0.35, 1.0) * (0.86 ** k)
+        base = rng.uniform(2600.0, 5200.0)
+        ln = int(0.22 * SR)
+        tt = np.arange(ln) / SR
+        ping = np.zeros(ln)
+        for mult, a, tau in ((1.0, 1.0, 0.045), (1.47, 0.55, 0.030),
+                             (2.09, 0.40, 0.020), (2.83, 0.25, 0.014)):
+            ping += a * np.sin(2.0 * np.pi * base * mult * tt + rng.uniform(0, 6.28)) * np.exp(-tt / tau)
+        ping *= amp
+        i0 = int(t0 * SR)
+        m = min(ln, N - i0)
+        y[i0:i0 + m] += ping[:m]
+    nz = rng.standard_normal(N)
+    nz = fft_filter(nz, hp=1800, lp=6500, hp_order=2, lp_order=2, pad=0.02)
+    env = np.exp(-((t - 0.10) / 0.08) ** 2) + 0.6 * np.exp(-((t - 0.33) / 0.09) ** 2)
+    y += nz / max(peak(nz), 1e-12) * env * 0.10
+    y = fft_filter(y, hp=600, lp=7800, hp_order=2, lp_order=2, pad=0.02)
+    y = fade_in(fade_out(y, int(0.05 * SR)), int(0.003 * SR))
+    return normalize_peak(y, -8.0)
+
+
 # ============================================================== 2. шины ===
 def make_tire_snow_loop(rng):
     """2.0 с луп: мягкое шипение/хруст шин по снегу."""
@@ -668,6 +729,8 @@ GENERATORS = [
     ('train_horn', make_train_horn, False),
     ('lamp_buzz_loop', make_lamp_buzz_loop, True),
     ('ui_click', make_ui_click, False),
+    ('engine_crank', make_engine_crank, True),
+    ('key_jingle', make_key_jingle, False),
 ]
 
 
