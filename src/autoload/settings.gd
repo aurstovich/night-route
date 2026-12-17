@@ -5,8 +5,8 @@ extends Node
 signal changed
 
 const CONFIG_PATH := "user://settings.cfg"
-const RES_OPTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360)]
-const RES_LABELS: Array[String] = ["480×270 · PS1", "640×360 · чётче"]
+const RES_OPTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540)]
+const RES_LABELS: Array[String] = ["480×270 · PS1", "640×360 · чётче", "960×540 · максимум"]
 const WINDOWED_SIZE := Vector2i(1600, 900)
 
 var master_volume: float = 0.85

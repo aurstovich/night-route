@@ -4,7 +4,7 @@ render_mode diffuse_lambert, specular_disabled, cull_back;
 // Базовый «PS1»-материал: низкое разрешение текстур, привязка вершин к сетке
 // виртуального экрана (vertex snapping) и простая ламбертова подсветка.
 
-uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform vec4 albedo_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform vec3 emission_color : source_color = vec3(0.0, 0.0, 0.0);
 uniform float emission_energy : hint_range(0.0, 8.0) = 0.0;

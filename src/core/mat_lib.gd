@@ -173,7 +173,7 @@ static func halo_material(color: Color) -> StandardMaterial3D:
 	m.billboard_keep_scale = true
 	m.albedo_texture = tex("halo.png")
 	m.albedo_color = color
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_std_cache[key] = m
@@ -192,7 +192,7 @@ static func snow_particle_material(color: Color) -> StandardMaterial3D:
 	m.billboard_keep_scale = true
 	m.albedo_texture = tex("snowflake.png")
 	m.albedo_color = color
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	m.vertex_color_use_as_albedo = true

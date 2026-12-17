@@ -437,24 +437,24 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(1.74, 0.33, 0.04), Vector3(0, 1.02, -1.52), paint_in)
 	MeshKit.box(root, Vector3(1.74, 0.13, 0.09), Vector3(0, 0.795, -1.545), paint_in_dark)
 
-	# --- центральный приборный щиток (как на референсе)
-	MeshKit.box(root, Vector3(0.32, 0.185, 0.050), Vector3(0.035, 1.085, -1.479), plastic_black)
-	var cluster_quad := MeshKit.quad(root, Vector2(0.30, 0.16875), Vector3(0.035, 1.085, -1.452), MatLib.unlit_tex("cluster_uaz.png", 0.96))
+	# --- центральный приборный щиток (фотореференс; увеличен ради читаемых цифр)
+	MeshKit.box(root, Vector3(0.42, 0.232, 0.050), Vector3(0.045, 1.072, -1.479), plastic_black)
+	var cluster_quad := MeshKit.quad(root, Vector2(0.40, 0.225), Vector3(0.045, 1.072, -1.452), MatLib.unlit_tex("cluster_uaz.png", 0.96))
 	cluster_quad.name = "DashPanel"
-	# стрелка спидометра (центр шкалы в текстуре 256x144: 84, 72)
-	var panel_cx := 0.035
-	var panel_cy := 1.085
-	var spd_px := Vector3(panel_cx + (84.0 / 256.0 - 0.5) * 0.30, panel_cy + (0.5 - 72.0 / 144.0) * 0.16875, -1.436)
+	# стрелка спидометра (центр шкалы в текстуре 1024x576: 286, 288)
+	var panel_cx := 0.045
+	var panel_cy := 1.072
+	var spd_px := Vector3(panel_cx + (286.0 / 1024.0 - 0.5) * 0.40, panel_cy + (0.5 - 288.0 / 576.0) * 0.225, -1.434)
 	_needle = Node3D.new()
 	_needle.position = spd_px
 	root.add_child(_needle)
-	MeshKit.box(_needle, Vector3(0.007, 0.066, 0.004), Vector3(0, 0.030, 0), MatLib.unlit_color(Color(1.0, 0.56, 0.22), 1.25))
-	MeshKit.box(_needle, Vector3(0.018, 0.018, 0.007), Vector3(0, 0, 0), plastic_black)
+	MeshKit.box(_needle, Vector3(0.008, 0.084, 0.004), Vector3(0, 0.039, 0), MatLib.unlit_color(Color(1.0, 0.56, 0.22), 1.25))
+	MeshKit.box(_needle, Vector3(0.020, 0.020, 0.007), Vector3(0, 0, 0), plastic_black)
 	_needle.rotation.z = deg_to_rad(135.0)
 
 	# --- прикуриватель справа от щитка
-	MeshKit.cyl(root, 0.024, 0.026, 0.026, Vector3(0.235, 1.062, -1.489), plastic_black, Vector3(PI * 0.5, 0, 0), 10)
-	MeshKit.cyl(root, 0.015, 0.017, 0.034, Vector3(0.235, 1.062, -1.487), chrome_dull, Vector3(PI * 0.5, 0, 0), 8)
+	MeshKit.cyl(root, 0.024, 0.026, 0.026, Vector3(0.292, 1.062, -1.489), plastic_black, Vector3(PI * 0.5, 0, 0), 10)
+	MeshKit.cyl(root, 0.015, 0.017, 0.034, Vector3(0.292, 1.062, -1.487), chrome_dull, Vector3(PI * 0.5, 0, 0), 8)
 
 	# --- блок клавиш под щитком и замок зажигания
 	for si in 5:
@@ -466,13 +466,13 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(0.004, 0.016, 0.004), Vector3(0.035, 0.902, -1.472), MatLib.lit_color(Color(0.30, 0.30, 0.29)))
 
 	# --- бардачок справа (в цвет кузова, с утопленной рамкой и кнопкой)
-	MeshKit.box(root, Vector3(0.36, 0.135, 0.010), Vector3(0.46, 1.065, -1.496), paint_in_dark)
-	MeshKit.box(root, Vector3(0.335, 0.112, 0.014), Vector3(0.46, 1.065, -1.491), paint_in)
-	MeshKit.box(root, Vector3(0.285, 0.066, 0.006), Vector3(0.46, 1.065, -1.479), paint_in)
-	MeshKit.cyl(root, 0.011, 0.013, 0.022, Vector3(0.46, 1.103, -1.470), plastic_black, Vector3(PI * 0.5, 0, 0), 8)
+	MeshKit.box(root, Vector3(0.36, 0.135, 0.010), Vector3(0.505, 1.065, -1.496), paint_in_dark)
+	MeshKit.box(root, Vector3(0.335, 0.112, 0.014), Vector3(0.505, 1.065, -1.491), paint_in)
+	MeshKit.box(root, Vector3(0.285, 0.066, 0.006), Vector3(0.505, 1.065, -1.479), paint_in)
+	MeshKit.cyl(root, 0.011, 0.013, 0.022, Vector3(0.505, 1.103, -1.470), plastic_black, Vector3(PI * 0.5, 0, 0), 8)
 
 	# розетка рулевой колонки на панели
-	MeshKit.box(root, Vector3(0.11, 0.11, 0.02), Vector3(-0.40, 0.978, -1.494), plastic_black)
+	MeshKit.box(root, Vector3(0.11, 0.11, 0.02), Vector3(-0.44, 0.978, -1.494), plastic_black)
 	# блок отопителя под торпедо справа, у моторного щита (светлый пластик)
 	var heater_plastic := Models.c(Color(0.46, 0.47, 0.45))
 	MeshKit.box(root, Vector3(0.23, 0.16, 0.18), Vector3(0.70, 0.86, -1.43), heater_plastic)
@@ -481,7 +481,7 @@ func _build_visuals() -> void:
 
 	# --- руль «буханки»: тонкий обод, широкая накладка с эмблемой «УАЗ», две спицы
 	_steer_outer = Node3D.new()
-	_steer_outer.position = Vector3(-0.40, 1.08, -1.30)
+	_steer_outer.position = Vector3(-0.44, 1.08, -1.30)
 	_steer_outer.rotation.x = deg_to_rad(62.0)
 	root.add_child(_steer_outer)
 	_steer_spin = Node3D.new()
@@ -513,9 +513,9 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(0.405, 0.25, 0.022), Vector3(0.01, 0.865, -0.552), carpet_tex)
 
 	# рычаг КПП: на кожухе слева, высокий, с чёрным шаром
-	MeshKit.cyl(root, 0.013, 0.017, 0.2079, Vector3(-0.13, 1.0925, -1.16), paint_in, Vector3(0.452, 0, 0.1449), 6)
+	MeshKit.cyl(root, 0.013, 0.017, 0.2017, Vector3(-0.13, 1.089, -1.16), paint_in, Vector3(0.468, 0, 0.149), 6)
 	MeshKit.cyl(root, 0.030, 0.036, 0.022, Vector3(-0.115, 1.006, -1.205), plastic_black, Vector3.ZERO, 8)
-	MeshKit.sphere(root, 0.036, Vector3(-0.145, 1.185, -1.115), plastic_black, 10, 6)
+	MeshKit.sphere(root, 0.036, Vector3(-0.145, 1.178, -1.115), plastic_black, 10, 6)
 	# рычаг раздатки: короткий, по центру кожуха, в гофрированном чехле
 	MeshKit.cyl(root, 0.011, 0.014, 0.1578, Vector3(0.0225, 1.0675, -1.23), paint_in, Vector3(0.536, 0, -0.0952), 6)
 	MeshKit.cyl(root, 0.026, 0.040, 0.050, Vector3(0.017, 1.0188, -1.2588), plastic_black, Vector3(0.536, 0, -0.0952), 8)
@@ -763,7 +763,7 @@ func _process(delta: float) -> void:
 	if _steer_spin != null:
 		_steer_spin.rotation.y = _steer_vis / 0.38 * 2.2
 	if _needle != null:
-		var k := clampf(speed_kmh / 120.0, 0.0, 1.0)
+		var k := clampf(speed_kmh / 90.0, 0.0, 1.0)
 		_needle.rotation.z = deg_to_rad(135.0) - k * deg_to_rad(270.0)
 	# Подсветка кабины: горит, когда активна
 	if _cab_light != null and cab_camera != null:
