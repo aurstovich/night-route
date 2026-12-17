@@ -323,6 +323,9 @@ func _run_debug_plan() -> void:
 	if _shot_plan == "menutest":
 		await _run_menutest()
 		return
+	if _shot_plan == "netradio":
+		await _run_netradio_plan()
+		return
 	if _shot_plan == "audiotest":
 		var ok_audio := true
 		for f in ["disp_intro", "disp_road", "disp_passed", "disp_village", "disp_final", "stranger_1", "stranger_2", "stranger_3"]:
@@ -722,6 +725,50 @@ func _run_menutest() -> void:
 	pause_menu.menu_requested.emit()
 
 
+func _run_netradio_plan() -> void:
+	## Проверка интернет-радио (нужны сеть и ffmpeg; в run_all не входит):
+	##   godot --path . -- --plan=netradio
+	## Настраивается на каждую новую волну, ждёт захвата эфира, снимает HUD.
+	var dir := OS.get_user_data_dir() + "/shots" if OS.has_feature("template") else ProjectSettings.globalize_path("res://build/shots")
+	DirAccess.make_dir_recursive_absolute(dir)
+	main_menu.visible = false
+	hud.visible = true
+	hud.reset()
+	post_material.set_shader_parameter("fade", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 1)
+	world.ignition_started = false
+	world.radio.start_run()
+	await _frames(30)
+	print("[NETRADIO] ffmpeg=", world.radio.get_net_state()["ffmpeg"], " powered=", world.radio.powered, " run_active=", world.radio._run_active)
+	var results: Array[bool] = []
+	for idx in RadioSystem.INTERNET_STATIONS.size():
+		var w := RadioSystem.BASE_WAVE_COUNT + idx
+		world.radio.set_wave(w)
+		var t0 := Time.get_ticks_msec()
+		var last_state := -1
+		var ok := false
+		while Time.get_ticks_msec() - t0 < 14000:
+			var st: Dictionary = world.radio.get_net_state()
+			if int(st["state"]) != last_state:
+				last_state = int(st["state"])
+				print("[NETRADIO] station=", idx, " state=", st)
+			if int(st["state"]) == InternetRadioStream.State.PLAYING:
+				ok = true
+				break
+			await _frames(1)
+		await _frames(36)
+		var fin: Dictionary = world.radio.get_net_state()
+		print("[NETRADIO] ", str(RadioSystem.INTERNET_STATIONS[idx]["short"]), " ok=", ok, " buffered=", fin["buffered"], " state=", fin["state"], " t_ms=", Time.get_ticks_msec() - t0)
+		await _shot(dir, "netradio_%d" % idx)
+		results.append(ok)
+	var all_ok := not results.has(false)
+	print("[NETRADIO] waves=", world.radio.total_waves(), " stats=", world.radio.get_wave_stats())
+	print("[NETRADIO] RESULT ok=", all_ok)
+	_exit_app(0 if all_ok else 3)
+
+
 func _run_autoplay_plan() -> void:
 	var real_start := Time.get_ticks_msec()
 	var skip_stalled := (_shot_plan == "autoplay_pass")
@@ -793,25 +840,26 @@ func _run_autoplay_plan() -> void:
 		var right_comp := fwd_van.dot(right)
 		stalled_cd = maxf(0.0, stalled_cd - delta)
 
-		# радио и свет — проверяем переключение всех четырёх волн
+		# радио и свет — переключаем сюжетные волны (интернет-волны в тесте не трогаем,
+		# чтобы автопилот не зависел от сети и ffmpeg)
 		if game_t > 5.5 and wave_cycled == 0:
 			wave_cycled = 1
 			w.radio.cycle_wave()  # служебная → пустая частота
 		if game_t > 6.6 and wave_cycled == 1:
 			wave_cycled = 2
-			w.radio.cycle_wave()  # → «Заря»
+			w.radio.set_wave(0)   # → «Заря»
 		if game_t > 8.0 and wave_cycled == 2:
 			wave_cycled = 3
-			w.radio.cycle_wave()  # → «Дорога»
+			w.radio.set_wave(1)   # → «Дорога»
 		if game_t > 9.5 and wave_cycled == 3:
 			wave_cycled = 4
-			w.radio.cycle_wave()  # → служебная
+			w.radio.set_wave(2)   # → служебная
 		if game_t > 10.5 and wave_cycled == 4:
 			wave_cycled = 5
-			w.radio.cycle_wave()  # → пустая частота
+			w.radio.cycle_wave()  # служебная → пустая частота
 		if game_t > 11.5 and wave_cycled == 5:
 			wave_cycled = 6
-			w.radio.cycle_wave()  # → «Заря» (остаёмся на ней)
+			w.radio.set_wave(0)   # → «Заря» (остаёмся на ней)
 		if game_t > 14.0 and not lights_toggled:
 			lights_toggled = true
 			van.toggle_lights()

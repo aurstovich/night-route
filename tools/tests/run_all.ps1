@@ -19,6 +19,7 @@ function Run-Case([string]$name, [string[]]$arguments) {
 
 Push-Location $root
 $results += Run-Case "audio_check" @("--headless", "--path", $root, "-s", "res://tools/tests/audio_check.gd")
+$results += Run-Case "radio_net" @("--headless", "--path", $root, "-s", "res://tools/tests/radio_net_check.gd")
 $results += Run-Case "flowtest" @("--headless", "--path", $root, "--fixed-fps", "60", "--", "--plan=flowtest")
 $results += Run-Case "menutest" @("--headless", "--path", $root, "--fixed-fps", "60", "--", "--plan=menutest")
 $results += Run-Case "autoplay" @("--headless", "--path", $root, "--fixed-fps", "60", "--", "--plan=autoplay")

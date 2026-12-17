@@ -594,6 +594,14 @@ func _build_results() -> Dictionary:
 				wave_text = "103.7 «Дорога»"
 			"sluzhba":
 				wave_text = "Служебная волна"
+			"shum":
+				wave_text = "96.6 · Пустая частота"
+			"net_dorozhnoe":
+				wave_text = "Дорожное радио · интернет"
+			"net_retro":
+				wave_text = "Ретро FM · интернет"
+			"net_shanson":
+				wave_text = "Радио Шансон · интернет"
 			_:
 				wave_text = "96.6 · Пустая частота"
 	var branch_text := "проехал мимо"

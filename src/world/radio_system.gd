@@ -1,11 +1,16 @@
 class_name RadioSystem
 extends Node
-## Автомагнитола «Ночного рейса» в духе России 2000-х: четыре положения переключателя.
+## Автомагнитола «Ночного рейса» в духе России 2000-х: семь положений переключателя.
 ##   0 — FM 88.4 «Заря»     : поп-музыка 2000-х, ведущая Алина, джинглы, реклама магазина «Продукты»
 ##   1 — FM 103.7 «Дорога»  : дорожная волна, шансон, ведущий, шиномонтаж «Колесо», сводка с переезда
 ##   2 — служебная волна    : диспетчер (приоритетные вызовы перебивают эфир)
 ##   3 — 96.6 «Пустая частота»: шум, гудение несущей, обрывки чисел
-## Эфиры станций — готовые зацикленные записи; диспетчер и незнакомец идут через очередь реплик.
+##   4 — интернет «Дорожное радио» : реальный поток через ffmpeg (AudioStreamGenerator)
+##   5 — интернет «Ретро FM»       : реальный поток
+##   6 — интернет «Радио Шансон»   : реальный поток
+## Эфиры 0–3 — готовые зацикленные записи; диспетчер и незнакомец идут через очередь реплик.
+## Интернет-станции добавляются к сюжетным волнам и не заменяют их: при отсутствии сети
+## или ffmpeg вместо эфира слышен шум настройки/помехи.
 
 signal subtitle_requested(speaker: String, text: String, duration: float)
 signal toast_requested(text: String)
@@ -16,11 +21,34 @@ const WAVE_LABELS: Array[String] = [
 	"СЛУЖЕБНАЯ ВОЛНА",
 	"96.6  ПУСТАЯ ЧАСТОТА",
 ]
-const WAVE_KEYS: Array[String] = ["zarya", "doroga", "sluzhba", "shum"]
+const BASE_WAVE_COUNT := 4
+const INTERNET_STATIONS: Array[Dictionary] = [
+	{
+		"key": "net_dorozhnoe",
+		"label": "ИНТЕРНЕТ · «ДОРОЖНОЕ РАДИО»",
+		"short": "«Дорожное радио»",
+		"url": "http://dorognoe.hostingradio.ru:8000/dorognoe",
+	},
+	{
+		"key": "net_retro",
+		"label": "ИНТЕРНЕТ · «РЕТРО FM»",
+		"short": "«Ретро FM»",
+		"url": "http://retroserver.streamr.ru:8043/retro256.mp3",
+	},
+	{
+		"key": "net_shanson",
+		"label": "ИНТЕРНЕТ · «РАДИО ШАНСОН»",
+		"short": "«Радио Шансон»",
+		"url": "http://chanson.hostingradio.ru:8041/chanson256.mp3",
+	},
+]
+const WAVE_KEYS: Array[String] = ["zarya", "doroga", "sluzhba", "shum", "net_dorozhnoe", "net_retro", "net_shanson"]
 const DISPATCH_SPEAKER := "РАЦИЯ · ДИСПЕТЧЕР"
 const START_WAVE := 2
 const BROADCAST_VOLUME_DB := -5.0
 const EMPTY_VOLUME_DB := -4.0
+const NET_VOLUME_DB := -4.0
+const NET_STATIC_TUNE_DB := -16.0   # шум настройки/ожидания эфира на интернет-волне
 
 var wave := START_WAVE
 var powered := false
@@ -32,7 +60,7 @@ var _duck_target := 0.0
 var _queue: Array[Dictionary] = []
 var _worker_active := false
 var _run_active := false
-var _wave_seconds := {"zarya": 0.0, "doroga": 0.0, "sluzhba": 0.0, "shum": 0.0}
+var _wave_seconds := {}
 
 var _zarya_player: AudioStreamPlayer
 var _doroga_player: AudioStreamPlayer
@@ -43,9 +71,21 @@ var _beep_player: AudioStreamPlayer
 var _tune_player: AudioStreamPlayer
 var _beep_stream: AudioStream
 
+# --- интернет-радио
+var _net_player: AudioStreamPlayer
+var _net_playback: AudioStreamGeneratorPlayback
+var _net_stream: InternetRadioStream
+var _net_station := -1      # индекс последней выбранной интернет-станции (-1 — не выбирали)
+var _net_current := -1      # станция, реально загруженная в поток
+var _net_error_notified := false
+var _ffmpeg_path := ""
+
 
 func _ready() -> void:
 	name = "RadioSystem"
+	_wave_seconds = {}
+	for k in WAVE_KEYS:
+		_wave_seconds[k] = 0.0
 	_zarya_player = _make("ZaryaBroadcast", "Music", AudioLib.music("radio_zarya.ogg", true))
 	_doroga_player = _make("DorogaBroadcast", "Music", AudioLib.music("radio_doroga.ogg", true))
 	_empty_player = _make("EmptyFrequency", "SFX", AudioLib.music("radio_empty.ogg", true))
@@ -59,6 +99,22 @@ func _ready() -> void:
 	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
 		if p != null:
 			p.volume_db = -60.0
+	# потоковый плеер интернет-радио (звук приходит из AudioStreamGenerator)
+	_net_player = _make("InternetRadio", "Music", null)
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = float(InternetRadioStream.SAMPLE_RATE)
+	gen.buffer_length = 0.36
+	_net_player.stream = gen
+	_net_player.volume_db = -60.0
+	_net_stream = InternetRadioStream.new()
+	_ffmpeg_path = InternetRadioStream.find_ffmpeg()
+
+
+func _exit_tree() -> void:
+	if _net_stream != null:
+		_net_stream.stop()
+	if _net_player != null:
+		_net_player.stop()
 
 
 func _make(node_name: String, bus: String, stream: AudioStream) -> AudioStreamPlayer:
@@ -81,7 +137,17 @@ func start_run() -> void:
 	_duck_target = 0.0
 	_interference = 0.0
 	interference_target = 0.0
-	_wave_seconds = {"zarya": 0.0, "doroga": 0.0, "sluzhba": 0.0, "shum": 0.0}
+	for k in WAVE_KEYS:
+		_wave_seconds[k] = 0.0
+	_net_station = -1
+	_net_current = -1
+	_net_error_notified = false
+	_net_playback = null
+	if _net_stream != null:
+		_net_stream.stop()
+	if _net_player != null:
+		_net_player.stop()
+		_net_player.volume_db = -60.0
 	if _voice_player != null:
 		_voice_player.stop()
 	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
@@ -94,6 +160,15 @@ func quiet() -> void:
 	powered = false
 	_run_active = false
 	interference_target = 0.0
+	_net_station = -1
+	_net_current = -1
+	_net_error_notified = false
+	_net_playback = null
+	if _net_stream != null:
+		_net_stream.stop()
+	if _net_player != null:
+		_net_player.stop()
+		_net_player.volume_db = -60.0
 	for p in [_zarya_player, _doroga_player, _empty_player, _static_player]:
 		if p != null:
 			p.stop()
@@ -108,8 +183,26 @@ func set_interference(value: float) -> void:
 	interference_target = clampf(value, 0.0, 1.0)
 
 
+func total_waves() -> int:
+	return WAVE_KEYS.size()
+
+
+func is_internet_wave(w: int) -> bool:
+	return w >= BASE_WAVE_COUNT
+
+
+func wave_label(w: int) -> String:
+	if w >= 0 and w < BASE_WAVE_COUNT:
+		return WAVE_LABELS[w]
+	var idx := w - BASE_WAVE_COUNT
+	if idx >= 0 and idx < INTERNET_STATIONS.size():
+		return str(INTERNET_STATIONS[idx]["label"])
+	return ""
+
+
 func cycle_wave() -> void:
-	## Порядок переключения: служебная → пустая частота → «Заря» → «Дорога» → служебная…
+	## Порядок переключения: служебная → пустая частота → «Заря» → «Дорога» →
+	## «Дорожное радио» → «Ретро FM» → «Радио Шансон» → служебная…
 	set_wave((wave + 1) % WAVE_KEYS.size())
 
 
@@ -118,13 +211,32 @@ func set_wave(w: int) -> void:
 	if nw == wave:
 		return
 	wave = nw
+	if wave >= BASE_WAVE_COUNT:
+		_net_station = wave - BASE_WAVE_COUNT
+		_net_error_notified = false
 	if _tune_player != null and _tune_player.stream != null:
 		_tune_player.play()
-	toast_requested.emit(WAVE_LABELS[wave])
+	toast_requested.emit(wave_label(wave))
 
 
 func get_wave_stats() -> Dictionary:
 	return _wave_seconds.duplicate()
+
+
+func get_net_state() -> Dictionary:
+	## Для отладки/тестов: состояние интернет-потока.
+	var st := _net_stream.state if _net_stream != null else InternetRadioStream.State.IDLE
+	return {
+		"station": _net_station,
+		"current": _net_current,
+		"active": _net_stream.is_active() if _net_stream != null else false,
+		"state": st,
+		"buffered": _net_stream.buffered_frames() if _net_stream != null else 0,
+		"error": _net_stream.error_text if _net_stream != null else "",
+		"ffmpeg": _ffmpeg_path,
+		"playing": _net_player.playing if _net_player != null else false,
+		"generator": _net_playback != null,
+	}
 
 
 func favorite_wave_key() -> String:
@@ -208,12 +320,77 @@ func _execute_job(job: Dictionary) -> void:
 			_duck_target = 0.0
 
 
+# ================================================================ ИНТЕРНЕТ-РАДИО
+func _update_internet(delta: float) -> void:
+	if _net_stream == null or _net_player == null:
+		return
+	var want := powered and _run_active and _net_station >= 0
+	if want and (not _net_stream.is_active() or _net_current != _net_station):
+		_net_current = _net_station
+		_net_error_notified = false
+		_net_playback = null
+		_net_player.stop()
+		_net_player.volume_db = -60.0
+		_net_stream.start(str(INTERNET_STATIONS[_net_station]["url"]), _ffmpeg_path)
+	elif not want and _net_stream.is_active():
+		_net_stream.stop()
+		_net_current = -1
+		_net_playback = null
+		if _net_player.playing:
+			_net_player.stop()
+		_net_player.volume_db = -60.0
+	var st := _net_stream.state
+	if _net_stream.is_active():
+		_net_stream.poll(delta)
+		st = _net_stream.state
+
+	if want and st == InternetRadioStream.State.ERROR and not _net_error_notified:
+		_net_error_notified = true
+		if _net_stream.error_text == "не найден ffmpeg":
+			toast_requested.emit("ИНТЕРНЕТ-РАДИО: НУЖЕН FFMPEG")
+		else:
+			toast_requested.emit("НЕТ СЕТИ · " + str(INTERNET_STATIONS[_net_station]["short"]))
+	elif st == InternetRadioStream.State.PLAYING:
+		_net_error_notified = false
+
+	# подача кадров в AudioStreamGenerator
+	if want and st == InternetRadioStream.State.PLAYING:
+		if not _net_player.playing:
+			_net_player.play()
+			_net_playback = _net_player.get_stream_playback() as AudioStreamGeneratorPlayback
+		if _net_playback != null:
+			var avail := _net_playback.get_frames_available()
+			if avail > 0:
+				var frames := _net_stream.take_frames(avail)
+				var got := frames.size()
+				if got < avail:
+					var pad := PackedVector2Array()
+					pad.resize(avail - got)
+					frames.append_array(pad)
+				_net_playback.push_buffer(frames)
+	else:
+		if _net_player.playing:
+			_net_player.stop()
+		_net_playback = null
+
+	# громкость: эфир играет в фоне, слышен только выбранный (как у «Зари»/«Дороги»)
+	var target := -60.0
+	if want and _net_station >= 0 and wave == BASE_WAVE_COUNT + _net_station and st == InternetRadioStream.State.PLAYING:
+		target = NET_VOLUME_DB - _duck * 16.0 - _interference * 34.0
+	_net_player.volume_db = lerpf(_net_player.volume_db, target, 1.0 - exp(-3.2 * delta))
+	if _net_player.playing:
+		var t := Time.get_ticks_msec() * 0.001
+		_net_player.pitch_scale = 1.0 + sin(t * 9.3 + 4.1) * 0.028 * _interference
+
+
 # ================================================================ ЭФИР
 func _process(delta: float) -> void:
 	_interference = move_toward(_interference, interference_target, delta * 1.5)
 	_duck = move_toward(_duck, _duck_target, delta * (7.0 if _duck_target > _duck else 3.0))
 	if _run_active and powered:
 		_wave_seconds[WAVE_KEYS[wave]] += delta
+
+	_update_internet(delta)
 
 	var t := Time.get_ticks_msec() * 0.001
 	# Два музыкальных эфира: играют «в фоне», слышен только выбранный.
@@ -246,11 +423,15 @@ func _process(delta: float) -> void:
 		elif _empty_player.playing and _empty_player.volume_db < -52.0:
 			_empty_player.stop()
 
-	# Шум помех: фон на служебной волне и «глушение» эфира на переезде
+	# Шум помех: фон на служебной волне, шум настройки интернет-волн и «глушение» эфира на переезде
 	if _static_player != null and _static_player.stream != null:
 		var static_target := -60.0
 		if powered and wave == 2:
 			static_target = -27.0
+		elif powered and _run_active and wave >= BASE_WAVE_COUNT:
+			var net_st := _net_stream.state if _net_stream != null else InternetRadioStream.State.IDLE
+			if net_st != InternetRadioStream.State.PLAYING:
+				static_target = NET_STATIC_TUNE_DB
 		static_target = maxf(static_target, lerpf(-60.0, -12.0, _interference))
 		_static_player.volume_db = lerpf(_static_player.volume_db, static_target, 1.0 - exp(-4.5 * delta))
 		if static_target > -52.0 and not _static_player.playing:
