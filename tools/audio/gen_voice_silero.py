@@ -17,26 +17,40 @@ VOICE_DIR = os.path.join(ROOT, 'assets', 'audio', 'voice')
 
 # --- Диспетчер (женский голос kseniya, рация). Текст совпадает с субтитрами в world.gd.
 DISPATCH_LINES = [
-    ("disp_intro", "<speak>Двенадцатый, приём.<break time=\"260ms\"/> Ящики в фургоне.<break time=\"220ms\"/> "
-                   "Довезёшь до магазина в Нижних Соснах — <break time=\"110ms\"/>и смена закрыта.<break time=\"240ms\"/> "
-                   "До полуночи успей, понял?</speak>"),
-    ("disp_road", "<speak>Двенадцатый, как слышно?<break time=\"240ms\"/> Дорога старая, фонари через один горят.<break time=\"200ms\"/> "
-                  "Не гони.</speak>"),
-    ("disp_passed", "<speak>Двенадцатый, на обочине машина с аварийкой.<break time=\"220ms\"/> Рядом никого не видно?<break time=\"380ms\"/> "
-                    "Понял.<break time=\"170ms\"/> Езжай, я в дежурку сообщу.</speak>"),
-    ("disp_village", "<speak>Двенадцатый, видишь огни?<break time=\"170ms\"/> Это Нижние Сосны.<break time=\"200ms\"/> "
-                     "Магазин справа, у самой дороги.<break time=\"180ms\"/> Притормози, не проскочи.</speak>"),
-    ("disp_final", "<speak>Двенадцатый, принял.<break time=\"200ms\"/> Ящики на месте — <break time=\"110ms\"/>смена закрыта.<break time=\"240ms\"/> "
-                   "Отдыхай.<break time=\"200ms\"/> Хорошей ночи.</speak>"),
+    ("disp_intro", "<speak><prosody rate=\"medium\">Двенадцатый, приём!</prosody><break time=\"220ms\"/> "
+                   "<prosody rate=\"fast\">Наконец-то!</prosody><break time=\"240ms\"/> Ящики в фургоне —<break time=\"110ms\"/> "
+                   "довезёшь до магазина в Нижних Соснах,<break time=\"140ms\"/> и смена закрыта.<break time=\"260ms\"/> "
+                   "До полуночи успей, понял?<break time=\"220ms\"/> <prosody rate=\"slow\">Ни пуха!</prosody></speak>"),
+    ("disp_road", "<speak><prosody rate=\"medium\">Двенадцатый, как слышно?</prosody><break time=\"260ms\"/> "
+                  "Дорога старая:<break time=\"110ms\"/> фонари через один горят,<break time=\"140ms\"/> снег метёт.<break time=\"240ms\"/> "
+                  "<prosody rate=\"slow\">Ты не гони, ладно?</prosody><break time=\"230ms\"/> "
+                  "<prosody rate=\"fast\">Мне тебя потом по частям собирать неохота.</prosody></speak>"),
+    ("disp_passed", "<speak><prosody rate=\"medium\">Двенадцатый, аварийка на обочине — видел?</prosody><break time=\"240ms\"/> "
+                    "<prosody rate=\"fast\">Рядом никого?</prosody><break time=\"380ms\"/> Понял...<break time=\"300ms\"/> "
+                    "Ладно, я в дежурку стукну,<break time=\"130ms\"/> пусть проверят.<break time=\"230ms\"/> "
+                    "Ты езжай, не задерживайся.</speak>"),
+    ("disp_village", "<speak><prosody rate=\"medium\">Двенадцатый, видишь огни?</prosody><break time=\"200ms\"/> "
+                     "<prosody rate=\"slow\">Это Нижние Сосны.</prosody><break time=\"230ms\"/> Магазин справа,<break time=\"110ms\"/> "
+                     "у самой дороги, с вывеской.<break time=\"220ms\"/> <prosody rate=\"medium\">Притормози, не проскочи —</prosody>"
+                     "<break time=\"140ms\"/> <prosody rate=\"fast\">потом по сугробам бегать!</prosody></speak>"),
+    ("disp_final", "<speak><prosody rate=\"fast\">Двенадцатый, принял!</prosody><break time=\"200ms\"/> "
+                   "Ящики на месте —<break time=\"100ms\"/> смена закрыта.<break time=\"320ms\"/> Всё, выдыхай.<break time=\"280ms\"/> "
+                   "Доезжай спокойно,<break time=\"120ms\"/> чайку горячего...<break time=\"320ms\"/> "
+                   "<prosody rate=\"slow\">Хорошей ночи!</prosody></speak>"),
 ]
 
 # --- Незнакомец (мужской голос aidar, живой полный голос).
 STRANGER_LINES = [
-    ("stranger_1", "<speak>Слышь, шеф!<break time=\"190ms\"/> Не гони сильно — <break time=\"110ms\"/>на переезде состав стоит."
-                   "<break time=\"230ms\"/> Минут двадцать простоишь, не меньше.</speak>"),
-    ("stranger_2", "<speak>А я вот свою в кювет загнал.<break time=\"250ms\"/> Теперь до утра тут куковать.<break time=\"210ms\"/> "
-                   "Фары у тебя хорошие,<break time=\"110ms\"/> видно далеко.</speak>"),
-    ("stranger_3", "<speak>Ну, спасибо, что остановился.<break time=\"200ms\"/> Пойду в машину, а то холодно.<break time=\"170ms\"/> Счастливо!</speak>"),
+    ("stranger_1", "<speak><prosody rate=\"fast\">Слышь, шеф!</prosody><break time=\"180ms\"/> Спасибо, что тормознул!<break time=\"260ms\"/> "
+                   "Ты на переезд?<break time=\"200ms\"/> Там состав стоит,<break time=\"120ms\"/> минут двадцать простоишь, не меньше —"
+                   "<break time=\"170ms\"/> <prosody rate=\"medium\">так что не гони.</prosody></speak>"),
+    ("stranger_2", "<speak>А я вот свою ласточку в кювет убрал —<break time=\"180ms\"/> "
+                   "<prosody rate=\"fast\">думал, проскочу.</prosody><break time=\"320ms\"/> "
+                   "<prosody rate=\"slow\">Теперь до утра тут куковать.</prosody><break time=\"260ms\"/> "
+                   "А фары у тебя хорошие,<break time=\"110ms\"/> далеко видно!</speak>"),
+    ("stranger_3", "<speak>Ну, спасибо, что остановился, не бросил!<break time=\"280ms\"/> Пойду в машину,<break time=\"120ms\"/> "
+                   "<prosody rate=\"fast\">а то зуб на зуб не попадает.</prosody><break time=\"250ms\"/> "
+                   "Давай, счастливо, шеф!</speak>"),
 ]
 
 
