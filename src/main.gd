@@ -316,6 +316,9 @@ func _run_debug_plan() -> void:
 	if _shot_plan == "flowtest":
 		await _run_flowtest()
 		return
+	if _shot_plan == "drivertest":
+		await _run_drivertest()
+		return
 	if _shot_plan == "quittest":
 		await _frames(20)
 		main_menu.quit_requested.emit()
@@ -346,6 +349,8 @@ func _run_debug_plan() -> void:
 		"world":
 			await _shot(dir, "menu")
 			await _run_world_shots(dir)
+		"driver":
+			await _run_driver_shots(dir)
 		"ui":
 			await _shot(dir, "menu")
 			settings_panel.open()
@@ -382,6 +387,79 @@ func _run_debug_plan() -> void:
 		_:
 			await _shot(dir, "menu")
 	_exit_app(0)
+
+
+func _run_driver_shots(dir: String) -> void:
+	## Кадры тела водителя: руки на руле, взгляд вниз, поворот руля, переключение
+	## передачи, педали и внешний вид через лобовое стекло.
+	main_menu.visible = false
+	hud.visible = false
+	post_material.set_shader_parameter("fade", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 0)
+	world.ignition_started = false
+	var van: Van = world.van
+
+	# 1. вид от первого лица по умолчанию — кисти на ободе руля
+	van.reset_look()
+	await _frames(45)
+	await _shot(dir, "driver_1_cab")
+
+	# 2. взгляд вниз: обод, кисти, колени и стопы на педалях
+	van._cam_yaw = 0.0
+	van._cam_pitch = -0.56
+	van._apply_cam_look()
+	await _frames(8)
+	await _shot(dir, "driver_2_look_down")
+
+	# 3. руль выкручен влево — кисти повернулись вместе с ободом
+	van._cam_pitch = -0.34
+	van._apply_cam_look()
+	Input.action_press("steer_left", 1.0)
+	await _frames(30)
+	await _shot(dir, "driver_3_steer_left")
+	Input.action_release("steer_left")
+	await _frames(75)
+
+	# 4. переключение передачи: правая рука на шаре рычага КПП
+	van._cam_yaw = -0.14
+	van._cam_pitch = -0.50
+	van._apply_cam_look()
+	Input.action_press("clutch", 1.0)
+	await _frames(4)
+	van.shift_to(1)
+	await _frames(16)
+	await _shot(dir, "driver_4_shift")
+	await _frames(36)
+
+	# 5. педали: сцепление + газ — взгляд вниз на ноги
+	van._cam_yaw = -0.08
+	van._cam_pitch = Van.CAM_PITCH_MIN
+	van._apply_cam_look()
+	Input.action_press("accel", 1.0)
+	await _frames(24)
+	await _shot(dir, "driver_5_pedals_gas")
+	# 5b. тормоз — правая нога переходит на педаль тормоза
+	Input.action_press("brake", 1.0)
+	await _frames(24)
+	await _shot(dir, "driver_5b_pedals_brake")
+	Input.action_release("accel")
+	Input.action_release("brake")
+	Input.action_release("clutch")
+	await _frames(10)
+
+	# 6. снаружи: водитель виден за рулём через лобовое стекло и левое окно
+	van.reset_look()
+	van.set_cab_mode(false)
+	world._reset_van_on_route(RouteProfile.START_S, 0.0)
+	world.debug_make_camera(RouteProfile.START_S + 3.4, -2.7, 1.62, RouteProfile.START_S + 0.35, -0.55, 1.34, 44.0)
+	await _frames(30)
+	await _shot(dir, "driver_6_exterior")
+	world.debug_make_camera(RouteProfile.START_S + 0.75, -2.9, 1.58, RouteProfile.START_S + 0.40, -0.42, 1.36, 40.0)
+	await _frames(20)
+	await _shot(dir, "driver_7_side")
+	world.debug_clear_camera()
 
 
 func _run_world_shots(dir: String) -> void:
@@ -717,6 +795,139 @@ func _run_flowtest() -> void:
 	await _frames(3)
 	print("[FLOW] RESULT ok=", ok)
 	_exit_app(0 if ok else 3)
+
+
+func _run_drivertest() -> void:
+	## Проверка тела водителя в кабине (headless):
+	##  - руки закреплены на ободе руля и вращаются вместе с ним;
+	##  - при переключении передачи правая рука уходит на шар рычага КПП и возвращается;
+	##  - стопы нажимают педали вместе с педалями (сцепление, газ, тормоз);
+	##  - в виде от первого лица голова скрыта, снаружи — видна.
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(5)
+	hud.visible = false
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 1)
+	world.ignition_started = false
+	var ok := true
+	var van: Van = world.van
+	await _frames(45)
+
+	# --- 1. покой: кисти на ободе «10 и 2 часа», голова скрыта от первого лица
+	var st: Dictionary = van.get_driver_debug()
+	var wheel_xf: Transform3D = van._steer_outer.transform * van._steer_spin.transform
+	var exp_l: Vector3 = wheel_xf * DriverBody.HAND_ANCHOR_L
+	var exp_r: Vector3 = wheel_xf * DriverBody.HAND_ANCHOR_R
+	var dl: float = st["hand_l"].origin.distance_to(exp_l)
+	var dr: float = st["hand_r"].origin.distance_to(exp_r)
+	var align_l: float = st["hand_l"].basis.y.dot(wheel_xf.basis.y)
+	print("[DRIVER] hands_on_wheel_rest dL=%.4f dR=%.4f alignY=%.3f" % [dl, dr, align_l])
+	ok = ok and dl < 0.002 and dr < 0.002 and align_l > 0.999
+	print("[DRIVER] head hidden_in_cab=", not bool(st["head_visible"]))
+	ok = ok and not bool(st["head_visible"])
+	van.set_cab_mode(false)
+	await _frames(2)
+	var head_ext := bool(van.get_driver_debug()["head_visible"])
+	van.set_cab_mode(true)
+	await _frames(2)
+	print("[DRIVER] head visible_in_exterior=", head_ext)
+	ok = ok and head_ext
+	var rest_l: Vector3 = van.get_driver_debug()["hand_l"].origin
+
+	# --- 2. поворот руля: кисти жёстко вращаются вместе с ободом
+	Input.action_press("steer_left", 1.0)
+	await _frames(30)
+	wheel_xf = van._steer_outer.transform * van._steer_spin.transform
+	st = van.get_driver_debug()
+	var ang: float = van._steer_spin.rotation.y
+	var d_turn_l: float = st["hand_l"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_L)
+	var d_turn_r: float = st["hand_r"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_R)
+	var moved_l: float = rest_l.distance_to(st["hand_l"].origin)
+	print("[DRIVER] hands_rotate_with_wheel wheel=%.3f rad dL=%.4f dR=%.4f moved=%.3f" % [ang, d_turn_l, d_turn_r, moved_l])
+	ok = ok and ang > 1.5 and d_turn_l < 0.002 and d_turn_r < 0.002 and moved_l > 0.05
+	Input.action_release("steer_left")
+	await _frames(75)
+	st = van.get_driver_debug()
+	var back_l: float = rest_l.distance_to(st["hand_l"].origin)
+	print("[DRIVER] hands_back_on_wheel dRest=%.4f wheel=%.3f" % [back_l, van._steer_spin.rotation.y])
+	ok = ok and back_l < 0.003 and absf(van._steer_spin.rotation.y) < 0.01
+
+	# --- 3. педали: стопы на педалях и нажимают их вместе с педалями
+	await _frames(15)
+	st = van.get_driver_debug()
+	var ball_l: Vector3 = st["foot_l"] * DriverBody.BALL_LOCAL
+	var ball_r: Vector3 = st["foot_r"] * DriverBody.BALL_LOCAL
+	var c_contact: Vector3 = van._pedal_clutch.transform * DriverBody.PEDAL_CONTACT_LOCAL
+	var g_contact: Vector3 = van._pedal_gas.transform * DriverBody.PEDAL_CONTACT_LOCAL
+	var foot_r_rest_x: float = st["foot_r"].origin.x
+	print("[DRIVER] feet_on_pedals_rest dClutch=%.4f dGas=%.4f footRx=%.3f" % [ball_l.distance_to(c_contact), ball_r.distance_to(g_contact), foot_r_rest_x])
+	ok = ok and ball_l.distance_to(c_contact) < 0.003 and ball_r.distance_to(g_contact) < 0.003
+
+	Input.action_press("accel", 1.0)
+	await _frames(18)
+	st = van.get_driver_debug()
+	ball_r = st["foot_r"] * DriverBody.BALL_LOCAL
+	g_contact = van._pedal_gas.transform * DriverBody.PEDAL_CONTACT_LOCAL
+	print("[DRIVER] foot_presses_gas pedal_rx=%.3f dFoot=%.4f" % [van._pedal_gas.rotation.x, ball_r.distance_to(g_contact)])
+	ok = ok and van._pedal_gas.rotation.x > 0.46 and ball_r.distance_to(g_contact) < 0.003
+	Input.action_release("accel")
+	await _frames(25)
+
+	Input.action_press("brake", 1.0)
+	await _frames(22)
+	st = van.get_driver_debug()
+	ball_r = st["foot_r"] * DriverBody.BALL_LOCAL
+	var b_contact: Vector3 = van._pedal_brake.transform * DriverBody.PEDAL_CONTACT_LOCAL
+	print("[DRIVER] foot_moves_to_brake pedal_rx=%.3f dFoot=%.4f foot_x=%.3f" % [van._pedal_brake.rotation.x, ball_r.distance_to(b_contact), st["foot_r"].origin.x])
+	ok = ok and van._pedal_brake.rotation.x > 0.48 and ball_r.distance_to(b_contact) < 0.004 \
+		and st["foot_r"].origin.x < foot_r_rest_x - 0.08
+	Input.action_press("clutch", 1.0)
+	await _frames(16)
+	st = van.get_driver_debug()
+	ball_l = st["foot_l"] * DriverBody.BALL_LOCAL
+	c_contact = van._pedal_clutch.transform * DriverBody.PEDAL_CONTACT_LOCAL
+	print("[DRIVER] foot_presses_clutch pedal_rx=%.3f dFoot=%.4f" % [van._pedal_clutch.rotation.x, ball_l.distance_to(c_contact)])
+	ok = ok and van._pedal_clutch.rotation.x > 0.52 and ball_l.distance_to(c_contact) < 0.003
+	Input.action_release("brake")
+	Input.action_release("clutch")
+	await _frames(30)
+
+	# --- 4. переключение передачи: правая рука на рычаге КПП и обратно на руль
+	Input.action_press("clutch", 1.0)
+	await _frames(3)
+	var err: String = van.shift_to(1)
+	st = van.get_driver_debug()
+	print("[DRIVER] shift_started err='%s' gear=%d active=%s" % [err, van.gear, str(st["shift_active"])])
+	ok = ok and err == "" and van.gear == 1 and bool(st["shift_active"])
+	await _frames(16)
+	st = van.get_driver_debug()
+	wheel_xf = van._steer_outer.transform * van._steer_spin.transform
+	var knob_d: float = st["hand_r"].origin.distance_to(st["knob"].origin)
+	var left_wheel_d: float = st["hand_l"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_L)
+	print("[DRIVER] hand_on_gear_knob dHandKnob=%.4f leftOnWheel=%.4f lever_rx=%.3f" % [knob_d, left_wheel_d, van._gear_pivot.rotation.x])
+	ok = ok and knob_d < 0.01 and left_wheel_d < 0.002
+	await _frames(32)
+	st = van.get_driver_debug()
+	wheel_xf = van._steer_outer.transform * van._steer_spin.transform
+	var back_r: float = st["hand_r"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_R)
+	var lever_err: float = Vector2(van._gear_pivot.rotation.x, van._gear_pivot.rotation.z).distance_to(Vector2(-0.10, 0.085))
+	print("[DRIVER] hand_returns_to_wheel active=%s dWheel=%.4f leverErr=%.4f" % [str(st["shift_active"]), back_r, lever_err])
+	ok = ok and not bool(st["shift_active"]) and back_r < 0.002 and lever_err < 0.003
+	van.shift_to(2)
+	await _frames(18)
+	st = van.get_driver_debug()
+	var knob_d2: float = st["hand_r"].origin.distance_to(st["knob"].origin)
+	print("[DRIVER] second_shift_follows_knob gear=%d dHandKnob=%.4f" % [van.gear, knob_d2])
+	ok = ok and van.gear == 2 and knob_d2 < 0.01
+	await _frames(35)
+	Input.action_release("clutch")
+	await _frames(3)
+	var quiet: bool = not bool(van.get_driver_debug()["shift_active"])
+	print("[DRIVER] quiet_after_shifts=", quiet)
+	ok = ok and quiet
+
+	print("[DRIVER] RESULT ok=", ok)
+	_exit_app(0 if ok else 6)
 
 
 func _run_menutest() -> void:

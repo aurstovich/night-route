@@ -102,6 +102,7 @@ var _gear_pivot: Node3D
 var _pedal_clutch: Node3D
 var _pedal_brake: Node3D
 var _pedal_gas: Node3D
+var _driver: DriverBody
 var _headlights: Array[SpotLight3D] = []
 var _headlight_halos: Array[MeshInstance3D] = []
 var _headlight_lens_mat: ShaderMaterial
@@ -627,6 +628,14 @@ func _build_visuals() -> void:
 		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, 0.325, -0.068), piping)
 		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, -0.325, -0.068), piping)
 
+	# --- тело водителя: сидит за рулём, руки на ободе (вращаются с рулём),
+	#     правая рука переключает рычаг КПП, ноги нажимают педали
+	_driver = DriverBody.new()
+	_driver.name = "DriverBody"
+	root.add_child(_driver)
+	_driver.setup(_steer_outer, _steer_spin, _gear_pivot, _pedal_clutch, _pedal_brake, _pedal_gas)
+	_driver.set_first_person(cab_camera != null and cab_camera.current)
+
 	# колёса (визуальные)
 	var wheel_defs := [
 		Vector3(-TRACK_X, WHEEL_RADIUS, FRONT_Z), Vector3(TRACK_X, WHEEL_RADIUS, FRONT_Z),
@@ -778,6 +787,8 @@ func set_cab_mode(active: bool) -> void:
 		cab_camera.current = active
 	if _cab_light != null:
 		_cab_light.visible = active
+	if _driver != null:
+		_driver.set_first_person(active)
 
 
 # ================================================================ ДВИГАТЕЛЬ И ТРАНСМИССИЯ
@@ -796,6 +807,11 @@ func get_status() -> Dictionary:
 		"cold": is_cold(),
 		"key_state": key_state,
 	}
+
+
+func get_driver_debug() -> Dictionary:
+	## Для тестов и отладочных кадров: положения кистей, стоп, шара рычага.
+	return _driver.debug_state() if _driver != null else {}
 
 
 func _refresh_key_visuals() -> void:
@@ -888,6 +904,8 @@ func shift_to(g: int) -> String:
 		var msg4 := "Слишком быстро для передачи %d" % g
 		warning.emit(msg4)
 		return msg4
+	if _driver != null:
+		_driver.play_gear_shift(g)
 	gear = g
 	gear_changed.emit(gear)
 	return ""
@@ -1026,23 +1044,10 @@ func _process(delta: float) -> void:
 		_pedal_clutch.rotation.x = lerpf(_pedal_clutch.rotation.x, 0.18 + c_vis * 0.36, pr)
 		_pedal_brake.rotation.x = lerpf(_pedal_brake.rotation.x, 0.18 + clampf(b_vis, 0.0, 1.0) * 0.32, pr)
 		_pedal_gas.rotation.x = lerpf(_pedal_gas.rotation.x, 0.18 + clampf(g_vis, 0.0, 1.0) * 0.30, pr)
-	# Рычаг КПП: ходит по схеме передач (N — нейтраль, 1/2 — вперёд, 3/4 — назад, R — вправо-назад)
-	if _gear_pivot != null:
-		var gt := Vector3.ZERO
-		match gear:
-			1:
-				gt = Vector3(-0.10, 0.0, 0.085)
-			2:
-				gt = Vector3(-0.10, 0.0, -0.085)
-			3:
-				gt = Vector3(0.075, 0.0, 0.085)
-			4:
-				gt = Vector3(0.075, 0.0, -0.085)
-			-1:
-				gt = Vector3(0.06, 0.0, -0.15)
-		var gr := 1.0 - exp(-14.0 * delta)
-		_gear_pivot.rotation.x = lerpf(_gear_pivot.rotation.x, gt.x, gr)
-		_gear_pivot.rotation.z = lerpf(_gear_pivot.rotation.z, gt.z, gr)
+	# Тело водителя: руки на руле (вращаются с рулём), переключение передачи
+	# правой рукой (рычаг КПП ходит по схеме передач), ноги нажимают педали
+	if _driver != null:
+		_driver.update_driver(delta, _steer_vis, gear)
 	# Подсветка кабины: горит, когда активна
 	if _cab_light != null and cab_camera != null:
 		_cab_light.visible = cab_camera.current or engine_on
