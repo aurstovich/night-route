@@ -538,6 +538,7 @@ func _run_flowtest() -> void:
 	var ok := true
 	var cfg_q0: int = Settings.ps1_quality
 	var cfg_fog0: bool = Settings.volumetric_fog
+	var cfg_net0: bool = Settings.internet_radio
 	main_menu.visible = false
 	main_menu.start_requested.emit()
 	await _frames(5)
@@ -678,6 +679,14 @@ func _run_flowtest() -> void:
 	await _frames(2)
 	print("[FLOW] fog_toggle_off=", fog_off, " fog_on=", world.environment.volumetric_fog_enabled)
 	ok = ok and fog_off and world.environment.volumetric_fog_enabled
+	Settings.set_value("internet_radio", false)
+	await _frames(2)
+	var net_off := not world.radio.internet_enabled
+	Settings.set_value("internet_radio", true)
+	await _frames(2)
+	var net_on := world.radio.internet_enabled
+	print("[FLOW] internet_radio toggle off=", net_off, " on=", net_on)
+	ok = ok and net_off and net_on
 	var cfg_ok := FileAccess.file_exists("user://settings.cfg")
 	await _tap_action("pause")
 	await _frames(3)
@@ -704,6 +713,7 @@ func _run_flowtest() -> void:
 	ok = ok and world.van.engine_on
 	Settings.set_value("ps1_quality", cfg_q0)
 	Settings.set_value("volumetric_fog", cfg_fog0)
+	Settings.set_value("internet_radio", cfg_net0)
 	await _frames(3)
 	print("[FLOW] RESULT ok=", ok)
 	_exit_app(0 if ok else 3)

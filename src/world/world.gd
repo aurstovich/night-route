@@ -276,6 +276,7 @@ func _build_radio() -> void:
 	add_child(radio)
 	radio.subtitle_requested.connect(_on_radio_subtitle)
 	radio.toast_requested.connect(_on_radio_toast)
+	radio.set_internet_enabled(Settings.internet_radio)
 
 
 func _build_ambience() -> void:
@@ -383,6 +384,8 @@ func _set_fade(v: float) -> void:
 func apply_settings() -> void:
 	if environment != null:
 		environment.volumetric_fog_enabled = Settings.volumetric_fog
+	if radio != null:
+		radio.set_internet_enabled(Settings.internet_radio)
 
 
 func _active_camera() -> Camera3D:

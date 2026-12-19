@@ -95,6 +95,26 @@ func _run() -> void:
 	var cycle_ok := seen.size() == radio.total_waves() and radio.wave == 2
 	print("[NET] cycle: unique=%d back_to=%d" % [seen.size(), radio.wave])
 	ok = ok and cycle_ok
+
+	# 5) интернет-радио выключено (страховка): волны-станции пропускаются,
+	#    set_wave на них игнорируется, а текущая интернет-волна сменяется служебной
+	radio.set_internet_enabled(false)
+	radio.set_wave(1)
+	radio.cycle_wave()          # 1 → 2 (без 4..6)
+	var off_ok := radio.wave == 2
+	radio.set_wave(4)           # игнорируется
+	off_ok = off_ok and radio.wave == 2
+	radio.set_wave(3)
+	radio.cycle_wave()          # 3 → 0 (через служебную, без станций)
+	off_ok = off_ok and radio.wave == 0
+	radio.set_internet_enabled(true)
+	radio.set_wave(3)
+	radio.cycle_wave()          # 3 → 4 (интернет-волна снова доступна)
+	off_ok = off_ok and radio.wave == 4
+	radio.set_internet_enabled(false)   # текущая станция → служебная
+	off_ok = off_ok and radio.wave == RadioSystem.START_WAVE
+	print("[NET] internet_off: wave=%d enabled=%s ok=%s" % [radio.wave, str(radio.internet_enabled), str(off_ok)])
+	ok = ok and off_ok
 	radio.quiet()
 	root.remove_child(radio)
 	radio.free()

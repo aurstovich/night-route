@@ -53,6 +53,7 @@ const NET_STATIC_TUNE_DB := -16.0   # шум настройки/ожидания
 var wave := START_WAVE
 var powered := false
 var interference_target := 0.0
+var internet_enabled := true   # можно отключить в настройках (тогда остаются 4 сюжетные волны)
 
 var _interference := 0.0
 var _duck := 0.0
@@ -183,6 +184,26 @@ func set_interference(value: float) -> void:
 	interference_target = clampf(value, 0.0, 1.0)
 
 
+func set_internet_enabled(on: bool) -> void:
+	## Страховка: при отключённом интернет-радио волны-станции пропадают из тюнера,
+	## ffmpeg не запускается, а текущая интернет-волна сменяется служебной.
+	if internet_enabled == on:
+		return
+	internet_enabled = on
+	if not on:
+		if _net_stream != null:
+			_net_stream.stop()
+		_net_current = -1
+		_net_station = -1
+		_net_playback = null
+		_net_error_notified = false
+		if _net_player != null:
+			_net_player.stop()
+			_net_player.volume_db = -60.0
+		if wave >= BASE_WAVE_COUNT and is_inside_tree():
+			set_wave(START_WAVE)
+
+
 func total_waves() -> int:
 	return WAVE_KEYS.size()
 
@@ -203,10 +224,14 @@ func wave_label(w: int) -> String:
 func cycle_wave() -> void:
 	## Порядок переключения: служебная → пустая частота → «Заря» → «Дорога» →
 	## «Дорожное радио» → «Ретро FM» → «Радио Шансон» → служебная…
-	set_wave((wave + 1) % WAVE_KEYS.size())
+	## Если интернет-радио выключено в настройках, крутятся только 4 сюжетные волны.
+	var count := WAVE_KEYS.size() if internet_enabled else BASE_WAVE_COUNT
+	set_wave((wave + 1) % count)
 
 
 func set_wave(w: int) -> void:
+	if not internet_enabled and w >= BASE_WAVE_COUNT:
+		return
 	var nw := clampi(w, 0, WAVE_KEYS.size() - 1)
 	if nw == wave:
 		return
@@ -234,6 +259,7 @@ func get_net_state() -> Dictionary:
 		"buffered": _net_stream.buffered_frames() if _net_stream != null else 0,
 		"error": _net_stream.error_text if _net_stream != null else "",
 		"ffmpeg": _ffmpeg_path,
+		"enabled": internet_enabled,
 		"playing": _net_player.playing if _net_player != null else false,
 		"generator": _net_playback != null,
 	}
@@ -324,7 +350,7 @@ func _execute_job(job: Dictionary) -> void:
 func _update_internet(delta: float) -> void:
 	if _net_stream == null or _net_player == null:
 		return
-	var want := powered and _run_active and _net_station >= 0
+	var want := powered and _run_active and internet_enabled and _net_station >= 0
 	if want and (not _net_stream.is_active() or _net_current != _net_station):
 		_net_current = _net_station
 		_net_error_notified = false

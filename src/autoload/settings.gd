@@ -18,6 +18,7 @@ var mouse_sensitivity: float = 1.0
 var ps1_quality: int = DEFAULT_QUALITY
 var volumetric_fog: bool = true
 var fullscreen: bool = false
+var internet_radio: bool = true   # интернет-волны (потоки сторонних станций через ffmpeg)
 
 
 func _ready() -> void:
@@ -50,6 +51,8 @@ func set_value(key: String, value: Variant) -> void:
 			volumetric_fog = bool(value)
 		"fullscreen":
 			fullscreen = bool(value)
+		"internet_radio":
+			internet_radio = bool(value)
 		_:
 			return
 	_apply_one(key)
@@ -145,6 +148,7 @@ func _load() -> void:
 	mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", mouse_sensitivity)), 0.3, 2.5)
 	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+	internet_radio = bool(cfg.get_value("audio", "internet_radio", internet_radio))
 	if ver >= SETTINGS_VERSION:
 		ps1_quality = clampi(int(cfg.get_value("video", "ps1_quality", ps1_quality)), 0, RES_OPTIONS.size() - 1)
 	else:
@@ -163,4 +167,5 @@ func _save() -> void:
 	cfg.set_value("video", "ps1_quality", ps1_quality)
 	cfg.set_value("video", "volumetric_fog", volumetric_fog)
 	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("audio", "internet_radio", internet_radio)
 	cfg.save(CONFIG_PATH)

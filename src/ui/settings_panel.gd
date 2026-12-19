@@ -77,6 +77,11 @@ func _build() -> void:
 
 	_add_check_row(vb, "Объёмный туман (свет фар в снегу)", "volumetric_fog")
 	_add_check_row(vb, "Полноэкранный режим", "fullscreen")
+	_add_check_row(vb, "Интернет-радио (потоки станций)", "internet_radio")
+	var net_hint := UiKit.label("Интернет-волны воспроизводят общедоступные потоки сторонних радиостанций.\nПрава на эфир и названия принадлежат их владельцам.\nИгра не связана со станциями и не записывает эфир.", 19, UiKit.TEXT_DIM)
+	net_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	net_hint.custom_minimum_size = Vector2(1100, 0)
+	vb.add_child(net_hint)
 
 	var sep2 := ColorRect.new()
 	sep2.color = Color(0.42, 0.34, 0.24, 0.45)
