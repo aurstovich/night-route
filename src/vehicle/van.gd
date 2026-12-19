@@ -413,10 +413,10 @@ func _build_visuals() -> void:
 	var floor_tex := Models.m("floor_rubber.png", {"vertex_color": false})
 	var piping := Models.c(Color(0.58, 0.59, 0.58))
 
-	# пол, потолок, задняя перегородка
-	MeshKit.box(root, Vector3(1.80, 0.05, 2.20), Vector3(0, 0.74, -0.85), floor_tex)
-	MeshKit.box(root, Vector3(1.72, 0.06, 2.40), Vector3(0, 1.878, -0.78), headliner_mat)
-	MeshKit.box(root, Vector3(1.74, 1.04, 0.07), Vector3(0, 1.27, 0.36), paint_in)
+	# пол, потолок, задняя перегородка (все стыки с перекрытием, без щелей наружу)
+	MeshKit.box(root, Vector3(1.80, 0.05, 2.40), Vector3(0, 0.74, -0.75), floor_tex)
+	MeshKit.box(root, Vector3(1.85, 0.068, 2.40), Vector3(0, 1.881, -0.78), headliner_mat)
+	MeshKit.box(root, Vector3(1.80, 1.15, 0.07), Vector3(0, 1.30, 0.36), paint_in)
 
 	# боковины кабины: серые дверные карты + кузовной металл стоек
 	for sx in [-1.0, 1.0]:
@@ -435,6 +435,12 @@ func _build_visuals() -> void:
 		MeshKit.box(root, Vector3(0.06, 0.11, 1.12), Vector3(xw, 1.865, -1.14), paint_in)
 		# задняя часть борта (до перегородки; грузовой отсек снаружи закрыт кузовом)
 		MeshKit.box(root, Vector3(0.06, 1.17, 0.95), Vector3(xw, 1.305, -0.015), paint_in)
+		# откосы окна передней двери: перекрывают зазор между обшивкой и кузовом
+		var rtx: float = fsx * 0.912
+		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.815, -1.05), paint_in)   # верхний (y 1.79..1.84)
+		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.262, -1.05), paint_in)   # нижний (y 1.237..1.287)
+		MeshKit.box(root, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -1.548), paint_in) # передний (z -1.578..-1.518)
+		MeshKit.box(root, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -0.552), paint_in) # задний (z -0.582..-0.522)
 		# форточка передней двери
 		MeshKit.box(root, Vector3(0.028, 0.56, 0.028), Vector3(fsx * 0.886, 1.53, -1.40), plastic_black)
 		MeshKit.box(root, Vector3(0.034, 0.045, 0.07), Vector3(fsx * 0.884, 1.30, -1.40), plastic_black)
@@ -541,12 +547,6 @@ func _build_visuals() -> void:
 
 	# розетка рулевой колонки на панели
 	MeshKit.box(root, Vector3(0.11, 0.11, 0.02), Vector3(-0.44, 0.978, -1.494), plastic_black)
-	# блок отопителя под торпедо справа, у моторного щита (светлый пластик)
-	var heater_plastic := Models.c(Color(0.46, 0.47, 0.45))
-	MeshKit.box(root, Vector3(0.23, 0.16, 0.18), Vector3(0.70, 0.86, -1.43), heater_plastic)
-	MeshKit.box(root, Vector3(0.25, 0.03, 0.20), Vector3(0.70, 0.945, -1.43), heater_plastic)
-	MeshKit.cyl(root, 0.040, 0.040, 0.03, Vector3(0.655, 0.875, -1.328), plastic_dark, Vector3(PI * 0.5, 0, 0), 10)
-
 	# --- руль «буханки»: тонкий обод, широкая накладка с эмблемой «УАЗ», две спицы
 	_steer_outer = Node3D.new()
 	_steer_outer.position = Vector3(-0.44, 1.08, -1.30)
@@ -621,10 +621,11 @@ func _build_visuals() -> void:
 		back.rotation.x = 0.12
 		root.add_child(back)
 		MeshKit.box(back, Vector3(0.48, 0.70, 0.12), Vector3.ZERO, seat_vinyl)
-		MeshKit.box(back, Vector3(0.33, 0.56, 0.022), Vector3(0, 0.01, 0.066), seat_fabric)
-		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(-0.175, 0.0, 0.068), piping)
-		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(0.175, 0.0, 0.068), piping)
-		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, 0.325, 0.068), piping)
+		MeshKit.box(back, Vector3(0.33, 0.56, 0.022), Vector3(0, 0.01, -0.066), seat_fabric)
+		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(-0.175, 0.0, -0.068), piping)
+		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(0.175, 0.0, -0.068), piping)
+		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, 0.325, -0.068), piping)
+		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, -0.325, -0.068), piping)
 
 	# колёса (визуальные)
 	var wheel_defs := [
