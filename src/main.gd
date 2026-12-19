@@ -896,6 +896,12 @@ func _run_autoplay_plan() -> void:
 			else:
 				target_kmh = 0.0 if dman <= 12.5 else 9.0
 				handbrake = dman <= 12.5
+		# буксировка: после разговора цепляем трос и вытягиваем машину на дорогу
+		if not skip_stalled and w.stalled_talked and not w.stalled.tow_finished and stop_for == "" and s > w._s_stalled - 45.0 and s < w._s_stalled + 45.0:
+			if w.stalled.is_rope_attached():
+				stop_for = "stalled_pull"
+			else:
+				stop_for = "stalled_tow"
 		if stop_for == "crossing":
 			var stop_line := w._s_crossing - 11.5
 			var dist_line := stop_line - s
@@ -919,6 +925,17 @@ func _run_autoplay_plan() -> void:
 				continue
 			target_kmh = 0.0 if dp <= 6.0 else 12.0
 			handbrake = dp <= 6.0
+		if stop_for == "stalled_tow":
+			if w._can_tow_car() and stalled_cd <= 0.0:
+				_drive_inputs(0, 0, 0, 0, true, true)
+				w._on_interact()
+				stalled_cd = 1.5
+				print("[AUTO] t=%.1f: цепляем трос (s=%.1f, dist=%.1f)" % [game_t, s, w.stalled.tow_hook_distance(van)])
+				continue
+			target_kmh = 0.0
+			handbrake = true
+		elif stop_for == "stalled_pull":
+			pass  # едем вперёд — машина вытягивается следом
 
 		# желаемая боковая позиция (не заезжаем на сугроб, пока дорога не расширилась)
 		var w_dest := RouteProfile.road_half_width(w._s_dest, total_len)
@@ -993,7 +1010,7 @@ func _run_autoplay_plan() -> void:
 	print("[AUTO] stops=%.1f crossing_wait=%.1f dialog=%.1f distance_km=%.2f odometer=%.1f" % [switches["stalled_stop"], switches["crossing_wait"], switches["dialog"], w.odometer_run / 1000.0, van.odometer])
 	print("[AUTO] waves=", w.radio.get_wave_stats())
 	print("[AUTO] crossing: triggered=%s finished=%s train_stopped=%s" % [str(w.crossing.triggered), str(w.crossing.finished), str(w.crossing._train_stopped)])
-	print("[AUTO] stalled: talked=%s man_mode=%s hazard_on=%s" % [str(w.stalled_talked), w.stalled._man_mode, str(w.stalled._hazard_on)])
+	print("[AUTO] stalled: talked=%s towed=%s man_mode=%s hazard_on=%s car_pos=%s" % [str(w.stalled_talked), str(w.stalled.tow_finished), w.stalled._man_mode, str(w.stalled._hazard_on), str(w.stalled._car.global_position.snapped(Vector3(0.1, 0.1, 0.1)))])
 	print("[AUTO] intro=%s road=%s village=%s" % [str(w.intro_played), str(w.road_check_played), str(w.village_line_played)])
 	if state != "results" or GameState.last_results.is_empty():
 		print("[AUTO] FAIL: рейс не завершён или результаты не показаны")

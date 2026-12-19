@@ -314,6 +314,10 @@ static func add_sedan(parent: Node3D, paint: Color = Color(0.62, 0.59, 0.48)) ->
 		for pz in [-1.28, 1.30]:
 			MeshKit.cyl(parent, 0.30, 0.30, 0.20, Vector3(px, 0.30, pz), black, Vector3(0, 0, PI * 0.5), 10)
 			MeshKit.cyl(parent, 0.12, 0.12, 0.21, Vector3(px, 0.30, pz), chrome, Vector3(0, 0, PI * 0.5), 8)
+	# фаркопы (крюки) спереди и сзади — за них цепляют трос
+	for hz in [-2.10, 2.10]:
+		MeshKit.box(parent, Vector3(0.11, 0.06, 0.07), Vector3(0, 0.365, hz), black)
+		MeshKit.box(parent, Vector3(0.045, 0.085, 0.05), Vector3(0, 0.34, hz + signf(hz) * 0.035), chrome)
 	# кронштейны-точки аварийки (мигают в World/StalledCarEvent)
 	var hazard_points: Array[Vector3] = [
 		Vector3(-0.62, 0.78, -2.06), Vector3(0.62, 0.78, -2.06),
@@ -322,60 +326,95 @@ static func add_sedan(parent: Node3D, paint: Color = Color(0.62, 0.59, 0.48)) ->
 	return {"hazard_points": hazard_points}
 
 
-# ---------------------------------------------------------------- незнакомец в тулупе и шапке
+# ---------------------------------------------------------------- незнакомец в тулупе и ушанке
 static func add_man(parent: Node3D) -> Dictionary:
-	## Фигура ~1.85 м, смотрит в локальную -Z. Возвращает узлы для анимации.
+	## Фигура ~1.95 м в тулупе и ушанке, смотрит в локальную -Z.
+	## Суставы для процедурной анимации: торс, голова (шея), плечи/локти, бёдра/колени.
 	var coat := c(Color(0.20, 0.155, 0.115))
 	var coat_dark := c(Color(0.13, 0.10, 0.075))
 	var fur := c(Color(0.33, 0.28, 0.21))
+	var fur_dark := c(Color(0.23, 0.19, 0.14))
 	var pants := c(Color(0.06, 0.065, 0.08))
 	var boots := c(Color(0.035, 0.032, 0.03))
 	var skin := c(Color(0.43, 0.31, 0.24))
 	var hat := c(Color(0.11, 0.095, 0.085))
+	var scarf := c(Color(0.36, 0.11, 0.09))   # тёплый красный шарф для живости силуэта
 
 	var root := Node3D.new()
 	root.name = "Man"
 	parent.add_child(root)
 
-	# ноги
+	# --- ноги: бедро (hip) → голень + сапог (knee)
 	var leg_l := Node3D.new()
-	leg_l.position = Vector3(-0.11, 0.78, 0)
+	leg_l.position = Vector3(-0.115, 0.86, 0.0)
 	root.add_child(leg_l)
-	MeshKit.box(leg_l, Vector3(0.17, 0.70, 0.19), Vector3(0, -0.35, 0), pants)
-	MeshKit.box(leg_l, Vector3(0.18, 0.14, 0.28), Vector3(0, -0.71, -0.04), boots)
+	MeshKit.box(leg_l, Vector3(0.175, 0.40, 0.20), Vector3(0.0, -0.20, 0.0), pants)
+	var shin_l := Node3D.new()
+	shin_l.position = Vector3(0.0, -0.40, 0.0)
+	leg_l.add_child(shin_l)
+	MeshKit.box(shin_l, Vector3(0.16, 0.34, 0.18), Vector3(0.0, -0.17, 0.0), pants)
+	MeshKit.box(shin_l, Vector3(0.185, 0.14, 0.30), Vector3(0.0, -0.39, -0.045), boots)
 	var leg_r := Node3D.new()
-	leg_r.position = Vector3(0.11, 0.78, 0)
+	leg_r.position = Vector3(0.115, 0.86, 0.0)
 	root.add_child(leg_r)
-	MeshKit.box(leg_r, Vector3(0.17, 0.70, 0.19), Vector3(0, -0.35, 0), pants)
-	MeshKit.box(leg_r, Vector3(0.18, 0.14, 0.28), Vector3(0, -0.71, -0.04), boots)
+	MeshKit.box(leg_r, Vector3(0.175, 0.40, 0.20), Vector3(0.0, -0.20, 0.0), pants)
+	var shin_r := Node3D.new()
+	shin_r.position = Vector3(0.0, -0.40, 0.0)
+	leg_r.add_child(shin_r)
+	MeshKit.box(shin_r, Vector3(0.16, 0.34, 0.18), Vector3(0.0, -0.17, 0.0), pants)
+	MeshKit.box(shin_r, Vector3(0.185, 0.14, 0.30), Vector3(0.0, -0.39, -0.045), boots)
 
-	# тулуп
-	MeshKit.box(root, Vector3(0.58, 0.86, 0.36), Vector3(0, 1.04, 0), coat)
-	MeshKit.box(root, Vector3(0.62, 0.20, 0.40), Vector3(0, 0.72, 0), coat_dark)
-	MeshKit.box(root, Vector3(0.46, 0.10, 0.34), Vector3(0, 1.49, 0), fur)
-	MeshKit.box(root, Vector3(0.08, 0.80, 0.38), Vector3(0.015, 1.05, 0), coat_dark)  # запах халата
-	# левая рука (опущена)
-	MeshKit.box(root, Vector3(0.15, 0.64, 0.17), Vector3(-0.35, 1.05, 0), coat)
-	MeshKit.box(root, Vector3(0.12, 0.12, 0.14), Vector3(-0.35, 0.70, 0), fur)
+	# --- туловище: подол тулупа, грудь, запах с крючками, меховая опушка и шарф
+	var torso := Node3D.new()
+	torso.position = Vector3(0.0, 0.88, 0.0)
+	root.add_child(torso)
+	MeshKit.box(torso, Vector3(0.58, 0.30, 0.36), Vector3(0.0, 0.05, 0.0), coat_dark)
+	MeshKit.box(torso, Vector3(0.60, 0.56, 0.38), Vector3(0.0, 0.43, 0.0), coat)
+	MeshKit.box(torso, Vector3(0.075, 0.52, 0.40), Vector3(0.012, 0.42, 0.0), coat_dark)
+	for sy in [0.16, 0.34, 0.52]:
+		MeshKit.box(torso, Vector3(0.05, 0.05, 0.035), Vector3(0.056, sy, -0.20), fur_dark)
+	MeshKit.box(torso, Vector3(0.46, 0.11, 0.37), Vector3(0.0, 0.735, 0.0), fur)
+	MeshKit.box(torso, Vector3(0.36, 0.10, 0.36), Vector3(0.0, 0.79, 0.0), scarf)
 
-	# правая рука на шарнире (машет)
-	var arm_pivot := Node3D.new()
-	arm_pivot.position = Vector3(0.35, 1.36, 0)
-	root.add_child(arm_pivot)
-	MeshKit.box(arm_pivot, Vector3(0.15, 0.62, 0.17), Vector3(0, -0.31, 0), coat)
-	MeshKit.box(arm_pivot, Vector3(0.13, 0.16, 0.15), Vector3(0, -0.68, 0), fur)
-	arm_pivot.rotation.z = deg_to_rad(140.0)
+	# --- руки: плечо → предплечье → рукавица
+	var arm_l := Node3D.new()
+	arm_l.position = Vector3(-0.375, 0.60, 0.0)
+	torso.add_child(arm_l)
+	MeshKit.box(arm_l, Vector3(0.16, 0.36, 0.18), Vector3(0.0, -0.17, 0.0), coat)
+	var forearm_l := Node3D.new()
+	forearm_l.position = Vector3(0.0, -0.33, 0.0)
+	arm_l.add_child(forearm_l)
+	MeshKit.box(forearm_l, Vector3(0.145, 0.30, 0.165), Vector3(0.0, -0.15, 0.0), coat)
+	MeshKit.box(forearm_l, Vector3(0.16, 0.14, 0.17), Vector3(0.0, -0.345, 0.0), fur)
+	var arm_r := Node3D.new()
+	arm_r.position = Vector3(0.375, 0.60, 0.0)
+	torso.add_child(arm_r)
+	MeshKit.box(arm_r, Vector3(0.16, 0.36, 0.18), Vector3(0.0, -0.17, 0.0), coat)
+	var forearm_r := Node3D.new()
+	forearm_r.position = Vector3(0.0, -0.33, 0.0)
+	arm_r.add_child(forearm_r)
+	MeshKit.box(forearm_r, Vector3(0.145, 0.30, 0.165), Vector3(0.0, -0.15, 0.0), coat)
+	MeshKit.box(forearm_r, Vector3(0.16, 0.14, 0.17), Vector3(0.0, -0.345, 0.0), fur)
 
-	# голова и ушанка
-	MeshKit.box(root, Vector3(0.25, 0.27, 0.25), Vector3(0, 1.66, 0), skin)
-	MeshKit.box(root, Vector3(0.32, 0.16, 0.32), Vector3(0, 1.83, 0), hat)
-	MeshKit.box(root, Vector3(0.34, 0.06, 0.34), Vector3(0, 1.765, 0), fur)
-	for sx in [-0.17, 0.17]:
-		MeshKit.box(root, Vector3(0.05, 0.22, 0.24), Vector3(sx, 1.72, 0), hat)
-	# воротник-шарф
-	MeshKit.box(root, Vector3(0.34, 0.12, 0.34), Vector3(0, 1.53, 0), coat_dark)
+	# --- голова на шарнире шеи: лицо, нос, усы, ушанка с опущенными ушами
+	var head := Node3D.new()
+	head.position = Vector3(0.0, 0.74, 0.0)
+	torso.add_child(head)
+	MeshKit.box(head, Vector3(0.245, 0.26, 0.25), Vector3(0.0, 0.115, 0.0), skin)
+	MeshKit.box(head, Vector3(0.055, 0.06, 0.055), Vector3(0.0, 0.115, -0.145), skin)
+	MeshKit.box(head, Vector3(0.15, 0.035, 0.03), Vector3(0.0, 0.06, -0.132), fur_dark)
+	MeshKit.box(head, Vector3(0.30, 0.15, 0.29), Vector3(0.0, 0.295, 0.015), hat)
+	MeshKit.box(head, Vector3(0.33, 0.075, 0.32), Vector3(0.0, 0.215, 0.005), fur)
+	MeshKit.box(head, Vector3(0.05, 0.23, 0.25), Vector3(-0.155, 0.115, 0.02), fur)
+	MeshKit.box(head, Vector3(0.05, 0.23, 0.25), Vector3(0.155, 0.115, 0.02), fur)
+	MeshKit.box(head, Vector3(0.26, 0.035, 0.05), Vector3(0.0, 0.165, -0.125), fur_dark)
 
-	return {"root": root, "arm_pivot": arm_pivot, "leg_l": leg_l, "leg_r": leg_r}
+	return {
+		"root": root, "torso": torso, "head": head,
+		"arm_pivot": arm_r, "arm_l": arm_l, "arm_r": arm_r,
+		"forearm_l": forearm_l, "forearm_r": forearm_r,
+		"leg_l": leg_l, "leg_r": leg_r, "shin_l": shin_l, "shin_r": shin_r,
+	}
 
 
 # ---------------------------------------------------------------- лось

@@ -509,8 +509,10 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		_box(st, Vector3(lx, 1.27, 2.176), Vector3(0.022, 1.10, 0.024), metal_l)
 	for ry in [0.82, 1.10, 1.38, 1.66]:
 		_box(st, Vector3(-0.635, ry, 2.178), Vector3(0.18, 0.024, 0.024), metal_l)
-	# задний бампер, брызговики
+	# задний бампер, фаркоп, брызговики
 	_box(st, Vector3(0, 0.445, 2.195), Vector3(1.92, 0.12, 0.085), metal)
+	_box(st, Vector3(0, 0.365, 2.15), Vector3(0.10, 0.07, 0.16), metal)       # фаркоп под бампером
+	_box(st, Vector3(0, 0.335, 2.215), Vector3(0.055, 0.07, 0.05), metal_l)   # крюк фаркопа
 	_box(st, Vector3(-0.985, 0.445, 2.18), Vector3(0.06, 0.11, 0.08), metal)
 	_box(st, Vector3(0.985, 0.445, 2.18), Vector3(0.06, 0.11, 0.08), metal)
 	_box(st, Vector3(0, 0.498, 2.148), Vector3(1.6, 0.05, 0.06), metal_l)

@@ -75,6 +75,7 @@ var branch := "none"
 var dialog_active := false
 var stalled_talked := false
 var _passed_branch := false
+var _tow_announced := false
 var _helped_leave_checked := false
 var _last_prompt := "@@none@@"
 var _time := 0.0
@@ -245,6 +246,7 @@ func _build_events() -> void:
 	stalled.name = "StalledCarEvent"
 	add_child(stalled)
 	stalled.setup(route, _s_stalled)
+	stalled.van_ref = van
 
 	# переезд
 	crossing = TrainCrossing.new()
@@ -359,6 +361,7 @@ func _reset_run_state() -> void:
 	stalled_talked = false
 	_passed_branch = false
 	_helped_leave_checked = false
+	_tow_announced = false
 	_elk_active = false
 	_elk_done = false
 	_elk_t = 0.0
@@ -455,6 +458,12 @@ func _on_interact() -> void:
 	if _can_talk_to_stranger():
 		_start_stranger_dialog()
 		return
+	if _can_tow_car():
+		stalled.attach_tow(van)
+		return
+	if stalled != null and stalled.is_rope_attached() and van.linear_velocity.length() < 0.5:
+		stalled.detach_tow()
+		return
 	if van.linear_velocity.length() < 0.7:
 		van.stop_engine()
 		van.controls_enabled = true
@@ -467,6 +476,17 @@ func _near_dest_for_finish() -> bool:
 	if d > 9.5:
 		return false
 	return van.linear_velocity.length() < 0.95
+
+
+func _can_tow_car() -> bool:
+	## Взять легковушку на буксир можно после разговора с водителем, стоя рядом с ней.
+	if stalled == null or not stalled_talked or dialog_active or _passed_branch or run_finished_flag:
+		return false
+	if not stalled.is_inside_tree() or stalled.tow_finished or stalled.is_rope_attached():
+		return false
+	if van.linear_velocity.length() > 0.9:
+		return false
+	return stalled.can_attach_tow(van)
 
 
 func _can_talk_to_stranger() -> bool:
@@ -605,7 +625,9 @@ func _build_results() -> Dictionary:
 			_:
 				wave_text = "96.6 · Пустая частота"
 	var branch_text := "проехал мимо"
-	if branch == "helped":
+	if branch == "towed":
+		branch_text = "вытащил машину из кювета"
+	elif branch == "helped":
 		branch_text = "остановился и поговорил"
 	return {
 		"time_text": _format_time(run_time),
@@ -710,6 +732,11 @@ func _update_events(delta: float) -> void:
 		_elk_t = 0.0
 		_elk_holder.visible = true
 
+	# Машину вытащили на дорогу
+	if stalled != null and stalled.tow_finished and not _tow_announced:
+		_tow_announced = true
+		branch = "towed"
+		radio_toast_requested.emit("МАШИНА НА ДОРОГЕ")
 	# Машина в кювете: если проехали мимо
 	if not stalled_talked and not _passed_branch and not dialog_active and s_van > _s_stalled + 46.0:
 		_passed_branch = true
@@ -763,6 +790,10 @@ func _compute_prompt() -> String:
 		return "[E]  Завершить рейс"
 	if _can_talk_to_stranger():
 		return "[E]  Открыть окно и поговорить"
+	if _can_tow_car():
+		return "[E]  Взять машину на буксир"
+	if stalled != null and stalled.is_rope_attached() and van.linear_velocity.length() < 0.5:
+		return "[E]  Отцепить трос"
 	if van.linear_velocity.length() < 0.35:
 		return "[E]  Заглушить двигатель"
 	return ""
