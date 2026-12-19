@@ -821,8 +821,10 @@ func _run_drivertest() -> void:
 	var dl: float = st["hand_l"].origin.distance_to(exp_l)
 	var dr: float = st["hand_r"].origin.distance_to(exp_r)
 	var align_l: float = st["hand_l"].basis.y.dot(wheel_xf.basis.y)
-	print("[DRIVER] hands_on_wheel_rest dL=%.4f dR=%.4f alignY=%.3f" % [dl, dr, align_l])
-	ok = ok and dl < 0.002 and dr < 0.002 and align_l > 0.999
+	var clear_r0: float = st["lever_clear_r"]
+	var clear_l0: float = st["lever_clear_l"]
+	print("[DRIVER] hands_on_wheel_rest dL=%.4f dR=%.4f alignY=%.3f lever_clear=%.3f/%.3f" % [dl, dr, align_l, clear_r0, clear_l0])
+	ok = ok and dl < 0.002 and dr < 0.002 and align_l > 0.999 and clear_r0 > 0.004 and clear_l0 > 0.004
 	print("[DRIVER] head hidden_in_cab=", not bool(st["head_visible"]))
 	ok = ok and not bool(st["head_visible"])
 	van.set_cab_mode(false)
@@ -904,8 +906,9 @@ func _run_drivertest() -> void:
 	wheel_xf = van._steer_outer.transform * van._steer_spin.transform
 	var knob_d: float = st["hand_r"].origin.distance_to(st["knob"].origin)
 	var left_wheel_d: float = st["hand_l"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_L)
-	print("[DRIVER] hand_on_gear_knob dHandKnob=%.4f leftOnWheel=%.4f lever_rx=%.3f" % [knob_d, left_wheel_d, van._gear_pivot.rotation.x])
-	ok = ok and knob_d < 0.01 and left_wheel_d < 0.002
+	var clear_knob: float = st["lever_clear_r"]
+	print("[DRIVER] hand_on_gear_knob dHandKnob=%.4f leftOnWheel=%.4f lever_rx=%.3f lever_clear=%.3f" % [knob_d, left_wheel_d, van._gear_pivot.rotation.x, clear_knob])
+	ok = ok and knob_d < 0.01 and left_wheel_d < 0.002 and clear_knob > 0.004
 	await _frames(32)
 	st = van.get_driver_debug()
 	wheel_xf = van._steer_outer.transform * van._steer_spin.transform
@@ -920,6 +923,41 @@ func _run_drivertest() -> void:
 	print("[DRIVER] second_shift_follows_knob gear=%d dHandKnob=%.4f" % [van.gear, knob_d2])
 	ok = ok and van.gear == 2 and knob_d2 < 0.01
 	await _frames(35)
+
+	# --- 5. руль в крайних положениях (1-я передача, сцепление выжато): рычаги КПП
+	#        не пересекаются ни рукой, ни кистями; кисти по-прежнему на ободе
+	Input.action_press("clutch", 1.0)
+	await _frames(2)
+	van.shift_to(1)
+	await _frames(46)
+	var min_clear := 9.0
+	var min_clear_dir := ""
+	var max_stretch := 0.0
+	for dir_name in ["steer_right", "steer_left"]:
+		Input.action_press(dir_name, 1.0)
+		for k in 40:
+			await _frames(1)
+			var ds: Dictionary = van.get_driver_debug()
+			var cr: float = ds["lever_clear_r"]
+			var cl: float = ds["lever_clear_l"]
+			if cr < min_clear:
+				min_clear = cr
+				min_clear_dir = dir_name + " R"
+			if cl < min_clear:
+				min_clear = cl
+				min_clear_dir = dir_name + " L"
+			max_stretch = maxf(max_stretch, float(ds["arm_stretch_r"]))
+		Input.action_release(dir_name)
+		wheel_xf = van._steer_outer.transform * van._steer_spin.transform
+		st = van.get_driver_debug()
+		var hold_l: float = st["hand_l"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_L)
+		var hold_r: float = st["hand_r"].origin.distance_to(wheel_xf * DriverBody.HAND_ANCHOR_R)
+		print("[DRIVER] %s lock: wheel=%.2f rad hands_hold=%.4f/%.4f lever_clear=%.3f/%.3f" % [dir_name, van._steer_spin.rotation.y, hold_l, hold_r, st["lever_clear_r"], st["lever_clear_l"]])
+		ok = ok and hold_l < 0.002 and hold_r < 0.002 and absf(van._steer_spin.rotation.y) > 1.8
+		await _frames(75)
+	print("[DRIVER] lever_sweep_min_clear=%.3f (%s) max_arm_stretch=%.3f" % [min_clear, min_clear_dir, max_stretch])
+	ok = ok and min_clear > 0.001 and max_stretch < 1.3
+	await _frames(20)
 	Input.action_release("clutch")
 	await _frames(3)
 	var quiet: bool = not bool(van.get_driver_debug()["shift_active"])

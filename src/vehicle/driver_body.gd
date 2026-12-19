@@ -1,10 +1,13 @@
 class_name DriverBody
 extends Node3D
 ## Тело водителя в кабине «буханки»: сидит за рулём (виден при взгляде вниз и снаружи
-## через стёкла), руки прикреплены к ободу руля и вращаются вместе с ним, правая рука
+## через стёкла), кисти прикреплены к ободу руля и вращаются вместе с ним, правая рука
 ## переключает передачу рычагом КПП, ноги нажимают педали (сцепление/тормоз/газ).
 ## Собирается процедурно в духе PS1; анимация — двухзвенный IK рук и ног плюс
 ## таймлайн переключения передачи (дотянуться → перевести рычаг → вернуть руку).
+## Локоть и предплечье обходят рычаги КПП: если рука задевает шар рычага, локоть
+## доворачивается вокруг оси плечо–запястье (рычаг КПП сдвинут чуть правее, в связку
+## с раздаткой и третьим рычагом, чтобы рука проходила мимо).
 
 # --- посадка (координаты салона «буханки»)
 const HIP_POS := Vector3(-0.44, 1.00, -0.47)
@@ -19,17 +22,38 @@ const ARM_UPPER := 0.35
 const ARM_FORE := 0.35
 const THIGH_LEN := 0.43
 const SHIN_LEN := 0.42
-const CUFF_BASE := 0.06
+const CUFF_BASE := 0.046
 
-# --- точки хвата на ободе (в локальных координатах _steer_spin; обод R=0.195,
-#     «половина десятого и половина третьего» — чуть выше горизонтальной оси)
+# --- точки хвата на ободе (в локальных координатах _steer_spin; обод R=0.195):
+#     левая кисть «на половине десятого», правая — «на половине третьего»
 const HAND_ANCHOR_L := Vector3(-0.188, 0.014, -0.051)
 const HAND_ANCHOR_R := Vector3(0.188, 0.014, -0.051)
 const HAND_IN_L := Vector3(0.965, 0.0, 0.262)       # направление на центр руля (в плоскости обода)
 const HAND_IN_R := Vector3(-0.965, 0.0, 0.262)
-const WRIST_LOCAL := Vector3(0.0, 0.032, -0.062)    # запястье в локальных координатах кисти
-# --- шар рычага КПП в локальных координатах _gear_pivot
+# запястье в локальных координатах кисти: на руле — у начала краги, на шаре рычага —
+# у внешнего края краги, чтобы рукав не наезжал на шар и другие рычаги
+const WRIST_WHEEL := Vector3(0.0, 0.032, -0.062)
+const WRIST_KNOB := Vector3(0.0, 0.032, -0.100)
+
+# --- рычаги: шар КПП (в локальных координатах _gear_pivot) и неподвижные шары раздатки/третьего рычага
 const KNOB_LOCAL := Vector3(-0.014, 0.394, 0.297)
+const GEAR_KNOB_R := 0.034
+const TRANSFER_KNOB_POS := Vector3(0.035, 1.139, -1.187)
+const TRANSFER_KNOB_R := 0.028
+const THIRD_KNOB_POS := Vector3(0.090, 1.165, -1.120)
+const THIRD_KNOB_R := 0.024
+
+# --- желаемые направления локтей и обход рычагов поворотом локтя вокруг оси плечо–запястье
+const POLE_L := Vector3(-0.30, -1.0, 0.25)
+const POLE_R_REST := Vector3(0.42, -1.0, 0.20)
+const POLE_R_SHIFT := Vector3(0.65, -0.40, 0.35)
+const SWIVEL_STEPS := 32
+const SWIVEL_GOAL := 0.014
+const CUFF_GAP := 0.042        # манжета идёт от запястья назад вдоль предплечья
+const ARM_CLEAR_R := 0.047     # полуширина рукава с запасом (верх 0.090, предплечье 0.084)
+const ELBOW_CLEAR_R := 0.054   # сфера локтя (0.050) с запасом
+const CUFF_CLEAR_R := 0.048    # полуширина манжеты (0.090) с запасом
+
 # --- педали: ось вращения в покое и ход нажатия (см. van.gd/_make_pedal и _process)
 const PEDAL_REST := 0.18
 const PEDAL_CLUTCH_TRAVEL := 0.36
@@ -78,6 +102,9 @@ var _lever_to := Vector2.ZERO
 var _foot_brake_k := 0.0
 var _torso_lean := TORSO_LEAN
 var _torso_roll := 0.0
+var _r_hand_off := 0.0                      # 0 — правая кисть на руле, 1 — на шаре рычага КПП
+var _swivel: Array[float] = [0.0, 0.0]      # доворот локтя вокруг оси плечо–запястье (рад)
+var _last_clear: Array[float] = [1.0, 1.0]  # запас до препятствий для текущей позы рук (для тестов)
 
 
 # ================================================================ СБОРКА
@@ -140,7 +167,7 @@ func _build() -> void:
 	for sx in [-1.0, 1.0]:
 		var fsx2: float = float(sx)
 		var sh_pos := SHOULDER_R if fsx2 > 0.0 else SHOULDER_L
-		MeshKit.sphere(_torso, 0.064, sh_pos, jacket, 8, 5)
+		MeshKit.sphere(_torso, 0.062, sh_pos, jacket, 8, 5)
 	# воротник и шарф (ниже уровня глаз, чтобы не мешали обзору из кабины)
 	MeshKit.box(_torso, Vector3(0.24, 0.055, 0.22), Vector3(0.0, 0.36, 0.0), jacket_dark)
 	MeshKit.box(_torso, Vector3(0.27, 0.06, 0.245), Vector3(0.0, 0.375, 0.0), scarf)
@@ -166,10 +193,10 @@ func _build() -> void:
 
 	# --- руки: сегменты + кисти в перчатках (позиционируются IK каждый кадр)
 	for i in 2:
-		_arm_upper.append(_make_limb(0.096, 0.096, jacket, 1.0))
-		_arm_fore.append(_make_limb(0.086, 0.086, jacket, 1.0))
-		_elbow.append(_make_joint(0.052, jacket_dark))
-		_cuff.append(_make_limb(0.098, 0.098, cuff_mat, CUFF_BASE))
+		_arm_upper.append(_make_limb(0.090, 0.090, jacket, 1.0))
+		_arm_fore.append(_make_limb(0.084, 0.084, jacket, 1.0))
+		_elbow.append(_make_joint(0.050, jacket_dark))
+		_cuff.append(_make_limb(0.090, 0.090, cuff_mat, CUFF_BASE))
 		_hand.append(_make_hand(float(i) * 2.0 - 1.0, glove, glove_dark))
 
 	# --- ноги: бёдра/голени + колени + ботинки (позиционируются IK каждый кадр)
@@ -196,16 +223,16 @@ func _make_joint(radius: float, mat: Material) -> Node3D:
 
 
 func _make_hand(side: float, glove: Material, glove_dark: Material) -> Node3D:
-	## Кисть в перчатке. Origin — центр обода/шара, +Y — к водителю (тыльная сторона),
-	## +Z — к центру руля (пальцы загибаются вокруг обода).
+	## Кисть в перчатке. Origin — центр обода/шара; +Y — к водителю (тыльная сторона),
+	## +Z — к центру руля (пальцы загибаются вокруг обода), −Z — запястье и крага.
 	var n := Node3D.new()
 	add_child(n)
-	MeshKit.box(n, Vector3(0.074, 0.080, 0.076), Vector3(0.0, 0.0, 0.010), glove)          # кулак вокруг обода
-	MeshKit.box(n, Vector3(0.082, 0.030, 0.092), Vector3(0.0, 0.044, 0.010), glove)        # тыльная сторона кисти
-	MeshKit.box(n, Vector3(0.074, 0.060, 0.040), Vector3(0.0, 0.026, 0.052), glove_dark)   # согнутые пальцы
-	MeshKit.box(n, Vector3(0.086, 0.011, 0.030), Vector3(0.0, 0.061, 0.008), glove_dark)   # строчка на сгибе
-	MeshKit.box(n, Vector3(0.030, 0.040, 0.056), Vector3(-side * 0.036, 0.032, 0.046), glove)  # большой палец
-	MeshKit.box(n, Vector3(0.086, 0.050, 0.050), Vector3(0.0, 0.032, -0.070), glove_dark)  # крага у запястья
+	MeshKit.box(n, Vector3(0.082, 0.086, 0.084), Vector3(0.0, 0.002, 0.004), glove)        # сжатый кулак вокруг обода/шара
+	MeshKit.box(n, Vector3(0.086, 0.026, 0.088), Vector3(0.0, 0.050, 0.004), glove)        # тыльная сторона кисти
+	MeshKit.box(n, Vector3(0.080, 0.062, 0.030), Vector3(0.0, 0.020, 0.058), glove_dark)   # согнутые пальцы
+	MeshKit.box(n, Vector3(0.088, 0.010, 0.028), Vector3(0.0, 0.066, 0.0), glove_dark)     # строчка на сгибе
+	MeshKit.box(n, Vector3(0.026, 0.046, 0.056), Vector3(-side * 0.050, 0.028, 0.036), glove)  # большой палец
+	MeshKit.box(n, Vector3(0.086, 0.052, 0.056), Vector3(0.0, 0.034, -0.070), glove_dark)  # крага у запястья
 	return n
 
 
@@ -259,6 +286,7 @@ func _update_pose(delta: float, steer: float, gear_now: int) -> void:
 
 	# --- рычаг КПП и правая рука: анимация переключения
 	var hand_r := hand_w_r
+	var hand_off := 0.0
 	if _shift_active and gear_now != _shift_new_gear:
 		_shift_active = false   # передачу сбросили извне (рестарт/отладка)
 	if _shift_active:
@@ -282,6 +310,7 @@ func _update_pose(delta: float, steer: float, gear_now: int) -> void:
 				blend = 1.0
 			else:
 				blend = 1.0 - smoothstep(SHIFT_BACK_START, SHIFT_BACK_END, t)
+			hand_off = blend
 			var b := hand_w_r.basis.orthonormalized().slerp(knob_xf.basis.orthonormalized(), blend)
 			var p := hand_w_r.origin.lerp(knob_xf.origin, blend)
 			p += Vector3(0.04, 0.06, 0.02) * sin(PI * blend)   # дуга при переносе руки
@@ -294,14 +323,10 @@ func _update_pose(delta: float, steer: float, gear_now: int) -> void:
 		_lever_from = target
 		_lever_to = target
 		_set_lever(cur.lerp(target, k))
+	_r_hand_off = hand_off
 
 	_hand[0].transform = hand_w_l
 	_hand[1].transform = hand_r
-
-	# --- руки: плечо → локоть → запястье (IK), локоть вниз-наружу
-	var torso_xf := _torso.transform
-	_update_arm(0, torso_xf * SHOULDER_L, hand_w_l, Vector3(-0.30, -1.0, 0.25))
-	_update_arm(1, torso_xf * SHOULDER_R, hand_r, Vector3(0.42, -1.0, 0.20))
 
 	# --- ноги: левая на сцеплении, правая на газе (при торможении переходит на тормоз)
 	var k_foot := 1.0 - exp(-14.0 * delta) if delta > 0.0 else 1.0
@@ -314,18 +339,12 @@ func _update_pose(delta: float, steer: float, gear_now: int) -> void:
 	_update_leg(0, HIP_L, _pedal_contact(_pedal_clutch), FOOT_PITCH_REST - 0.11 * clutch_k, Vector3(-0.34, 1.0, -0.15))
 	_update_leg(1, HIP_R, contact_r, phi_r, Vector3(0.38, 1.0, -0.15))
 
-
-func _update_arm(i: int, shoulder: Vector3, hand_xf: Transform3D, pole: Vector3) -> void:
-	var wrist := hand_xf * WRIST_LOCAL
-	var elbow: Vector3 = _solve_two_bone(shoulder, wrist, ARM_UPPER, ARM_FORE, pole)
-	_place_limb(_arm_upper[i], shoulder, elbow, 1.0, 1.3)
-	_place_limb(_arm_fore[i], elbow, wrist, 1.0, 1.3)
-	_elbow[i].position = elbow
-	var fd := wrist - elbow
-	var fl := fd.length()
-	if fl > 0.0001:
-		var dir := fd / fl
-		_place_limb(_cuff[i], wrist - dir * 0.056, wrist + dir * 0.006, CUFF_BASE, 1.4)
+	# --- руки: плечо → локоть → запястье (IK), локоть вниз-наружу и обходит рычаги/кожух/колено
+	var torso_xf := _torso.transform
+	var wrist_l := WRIST_WHEEL
+	var wrist_r := WRIST_WHEEL.lerp(WRIST_KNOB, _r_hand_off)
+	_update_arm(0, torso_xf * SHOULDER_L, hand_w_l, POLE_L, wrist_l, delta)
+	_update_arm(1, torso_xf * SHOULDER_R, hand_r, POLE_R_REST.lerp(POLE_R_SHIFT, _r_hand_off), wrist_r, delta)
 
 
 func _update_leg(i: int, hip: Vector3, contact: Vector3, phi: float, pole: Vector3) -> void:
@@ -336,6 +355,123 @@ func _update_leg(i: int, hip: Vector3, contact: Vector3, phi: float, pole: Vecto
 	_place_limb(_thigh[i], hip, knee, 1.0, 1.2)
 	_place_limb(_shin[i], knee, ankle, 1.0, 1.2)
 	_knee[i].position = knee
+
+
+func _update_arm(i: int, shoulder: Vector3, hand_xf: Transform3D, pole_pref: Vector3, wrist_local: Vector3, delta: float) -> void:
+	var wrist := hand_xf * wrist_local
+	var dv := wrist - shoulder
+	var d := dv.length()
+	var u := dv / maxf(d, 0.0001)
+	var dc := clampf(d, 0.01, ARM_UPPER + ARM_FORE - 0.001)
+	var a := (ARM_UPPER * ARM_UPPER - ARM_FORE * ARM_FORE + dc * dc) / (2.0 * dc)
+	var h := sqrt(maxf(ARM_UPPER * ARM_UPPER - a * a, 0.0))
+	var p0 := pole_pref - u * pole_pref.dot(u)
+	if p0.length_squared() < 1e-6:
+		p0 = Vector3(1.0, 0.0, 0.0) - u * u.x
+	p0 = p0.normalized()
+	var q0 := u.cross(p0).normalized()
+	var base := shoulder + u * a
+	var gear_knob := _gear_pivot.transform * KNOB_LOCAL
+
+	# ---- обход рычагов: доворачиваем локоть вокруг оси плечо–запястье, если рука задевает шары
+	var cur := _swivel[i]
+	var e_cur := base + (p0 * cos(cur) + q0 * sin(cur)) * h
+	var c_cur := _arm_clearance(shoulder, e_cur, wrist, gear_knob)
+	var target := cur
+	if absf(cur) < 0.0005:
+		if c_cur < SWIVEL_GOAL:
+			target = _find_swivel_target(base, p0, q0, h, shoulder, wrist, gear_knob, cur)
+	else:
+		var c_pref := _arm_clearance(shoulder, base + p0 * h, wrist, gear_knob)
+		if c_pref >= SWIVEL_GOAL + 0.002:
+			target = 0.0            # предпочтительная поза снова свободна — возвращаем локоть
+		elif c_cur < SWIVEL_GOAL:
+			target = _find_swivel_target(base, p0, q0, h, shoulder, wrist, gear_knob, cur)
+	if delta <= 0.0:
+		_swivel[i] = target
+	else:
+		# Плавно доворачиваем локоть к цели; но если промежуточное положение задевает
+		# рычаг — сразу переводим в свободное (target), без «прохода сквозь» рычаг.
+		var diff := angle_difference(_swivel[i], target)
+		var cand := wrapf(_swivel[i] + clampf(diff, -12.0 * delta, 12.0 * delta), -PI, PI)
+		var e_cand := base + (p0 * cos(cand) + q0 * sin(cand)) * h
+		var c_cand := _arm_clearance(shoulder, e_cand, wrist, gear_knob)
+		_swivel[i] = cand if c_cand >= 0.010 else target
+	var phi := _swivel[i]
+	var elbow: Vector3 = base + (p0 * cos(phi) + q0 * sin(phi)) * h
+	_last_clear[i] = _arm_clearance(shoulder, elbow, wrist, gear_knob)
+
+	# ---- сегменты руки
+	_place_limb(_arm_upper[i], shoulder, elbow, 1.0, 1.3)
+	_place_limb(_arm_fore[i], elbow, wrist, 1.0, 1.3)
+	_elbow[i].position = elbow
+	var fd := wrist - elbow
+	var fl := fd.length()
+	if fl > 0.0001:
+		var dir := fd / fl
+		_place_limb(_cuff[i], wrist - dir * CUFF_GAP, wrist + dir * 0.004, CUFF_BASE, 1.4)
+
+
+func _find_swivel_target(base: Vector3, p0: Vector3, q0: Vector3, h: float, shoulder: Vector3, wrist: Vector3, gear_knob: Vector3, cur: float) -> float:
+	## Ближайший к текущему угол доворота локтя, при котором рука не задевает рычаги;
+	## если свободного положения нет — угол с максимальным запасом.
+	var best_feas_dist := 1e9
+	var target := cur
+	var found := false
+	var max_c := -1e9
+	var max_phi := cur
+	for k in SWIVEL_STEPS:
+		var phi := TAU * float(k) / float(SWIVEL_STEPS)
+		var e := base + (p0 * cos(phi) + q0 * sin(phi)) * h
+		var c := _arm_clearance(shoulder, e, wrist, gear_knob)
+		if c > max_c:
+			max_c = c
+			max_phi = phi
+		if c >= SWIVEL_GOAL:
+			var diff := absf(angle_difference(cur, phi))
+			if diff < best_feas_dist:
+				best_feas_dist = diff
+				target = phi
+				found = true
+	return target if found else max_phi
+
+
+func _arm_clearance(s: Vector3, e: Vector3, w: Vector3, gear_knob: Vector3) -> float:
+	## Минимальный зазор (м) от сегментов руки (верх, предплечье, манжета, локоть) до шаров
+	## рычагов: КПП (в текущем положении), раздатки и третьего. Отрицательное значение —
+	## пересечение. Радиусы сегментов чуть больше реальных полуширин.
+	var fd := w - e
+	var fl := fd.length()
+	var dir := fd / fl if fl > 0.0001 else Vector3(0.0, 0.0, -1.0)
+	var c0 := w - dir * CUFF_GAP
+	var c1 := w + dir * 0.004
+	var best := 1e9
+	# шары рычагов
+	var k1 := _seg_point_dist(s, e, gear_knob) - ARM_CLEAR_R - GEAR_KNOB_R
+	var k2 := _seg_point_dist(e, w, gear_knob) - ARM_CLEAR_R - GEAR_KNOB_R
+	var k3 := _seg_point_dist(c0, c1, gear_knob) - CUFF_CLEAR_R - GEAR_KNOB_R
+	var k4 := gear_knob.distance_to(e) - ELBOW_CLEAR_R - GEAR_KNOB_R
+	best = minf(best, minf(minf(k1, k2), minf(k3, k4)))
+	best = minf(best, _knob_clear(s, e, w, c0, c1, TRANSFER_KNOB_POS, TRANSFER_KNOB_R))
+	best = minf(best, _knob_clear(s, e, w, c0, c1, THIRD_KNOB_POS, THIRD_KNOB_R))
+	return best
+
+
+func _knob_clear(s: Vector3, e: Vector3, w: Vector3, c0: Vector3, c1: Vector3, kp: Vector3, kr: float) -> float:
+	var best := _seg_point_dist(s, e, kp) - ARM_CLEAR_R - kr
+	best = minf(best, _seg_point_dist(e, w, kp) - ARM_CLEAR_R - kr)
+	best = minf(best, _seg_point_dist(c0, c1, kp) - CUFF_CLEAR_R - kr)
+	best = minf(best, kp.distance_to(e) - ELBOW_CLEAR_R - kr)
+	return best
+
+
+func _seg_point_dist(a: Vector3, b: Vector3, p: Vector3) -> float:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	if l2 < 1e-9:
+		return p.distance_to(a)
+	var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+	return p.distance_to(a + ab * t)
 
 
 # ================================================================ УТИЛИТЫ
@@ -385,12 +521,13 @@ func _hand_basis(inward: Vector3) -> Basis:
 
 
 func _knob_transform() -> Transform3D:
-	## Положение кисти на шаре рычага КПП: ладонь сверху-сзади, пальцы обхватывают шар.
+	## Кисть на шаре рычага КПП: origin — центр шара, ладонь сверху, пальцы обхватывают
+	## шар спереди-снизу, запястье и рукав уходят назад-вверх к водителю.
 	var pos := _gear_pivot.transform * KNOB_LOCAL
-	var ky := Vector3(0.0, 0.62, 0.78).normalized()
-	var kx := Vector3(1.0, 0.0, 0.0)
-	var kz := kx.cross(ky)
-	return Transform3D(Basis(kx, ky, kz), pos + Vector3(-0.008, 0.004, 0.006))
+	var ky := Vector3(0.0, 0.819, -0.574).normalized()
+	var kz := Vector3(0.0, -0.574, -0.819)
+	var kx := ky.cross(kz)
+	return Transform3D(Basis(kx, ky, kz), pos)
 
 
 func _gear_rotation(g: int) -> Vector2:
@@ -432,5 +569,9 @@ func debug_state() -> Dictionary:
 		"foot_l": _foot[0].transform,
 		"foot_r": _foot[1].transform,
 		"head_visible": _head.visible,
-		"arm_stretch_r": _arm_fore[1].scale.y,
+		"arm_stretch_r": _arm_fore[1].scale.y / ARM_FORE,
+		"lever_clear_r": _last_clear[1],
+		"lever_clear_l": _last_clear[0],
+		"swivel_r": _swivel[1],
+		"swivel_l": _swivel[0],
 	}

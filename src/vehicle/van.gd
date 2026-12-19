@@ -590,10 +590,11 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(0.39, 0.25, 0.022), Vector3(0.01, 0.865, -0.152), carpet_tex)
 
 	# --- рычаги: тонкие, растут с пола на свободной площадке перед кожухом
-	# рычаг КПП: слева, высокий, с чёрным шаром (ходит по схеме передач)
-	MeshKit.cyl(root, 0.022, 0.028, 0.020, Vector3(-0.135, 0.775, -1.415), plastic_black, Vector3.ZERO, 8)
+	# рычаг КПП: слева в связке с раздаткой и третьим рычагом, высокий, с чёрным шаром
+	# (ходит по схеме передач; сдвинут чуть правее, чтобы рука не задевала его при рулении)
+	MeshKit.cyl(root, 0.022, 0.028, 0.020, Vector3(-0.080, 0.775, -1.415), plastic_black, Vector3.ZERO, 8)
 	_gear_pivot = Node3D.new()
-	_gear_pivot.position = Vector3(-0.135, 0.778, -1.415)
+	_gear_pivot.position = Vector3(-0.080, 0.778, -1.415)
 	root.add_child(_gear_pivot)
 	MeshKit.cyl(_gear_pivot, 0.008, 0.011, 0.4979, Vector3(-0.0075, 0.1985, 0.150), paint_in, Vector3(0.6475, 0, 0.0301), 6)
 	MeshKit.sphere(_gear_pivot, 0.034, Vector3(-0.014, 0.394, 0.297), plastic_black, 10, 6)
