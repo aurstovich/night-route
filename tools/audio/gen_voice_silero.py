@@ -45,12 +45,18 @@ STRANGER_LINES = [
                    "Ты на переезд?<break time=\"200ms\"/> Там состав стоит,<break time=\"120ms\"/> минут двадцать простоишь, не меньше —"
                    "<break time=\"170ms\"/> <prosody rate=\"medium\">так что не гони.</prosody></speak>"),
     ("stranger_2", "<speak>А я вот свою ласточку в кювет убрал —<break time=\"180ms\"/> "
-                   "<prosody rate=\"fast\">думал, проскочу.</prosody><break time=\"320ms\"/> "
-                   "<prosody rate=\"slow\">Теперь до утра тут куковать.</prosody><break time=\"260ms\"/> "
-                   "А фары у тебя хорошие,<break time=\"110ms\"/> далеко видно!</speak>"),
-    ("stranger_3", "<speak>Ну, спасибо, что остановился, не бросил!<break time=\"280ms\"/> Пойду в машину,<break time=\"120ms\"/> "
-                   "<prosody rate=\"fast\">а то зуб на зуб не попадает.</prosody><break time=\"250ms\"/> "
-                   "Давай, счастливо, шеф!</speak>"),
+                   "<prosody rate=\"fast\">думал, проскочу.</prosody><break time=\"300ms\"/> "
+                   "<prosody rate=\"medium\">Слушай, а вытащишь меня?</prosody><break time=\"240ms\"/> "
+                   "Трос у меня есть,<break time=\"100ms\"/> крепкий, буксировочный!</speak>"),
+    ("stranger_3", "<speak><prosody rate=\"medium\">Зацепи за фаркопы,</prosody><break time=\"120ms\"/> "
+                   "только трогайся плавно, без рывка.<break time=\"260ms\"/> Я рядом постою, послежу.<break time=\"240ms\"/> "
+                   "<prosody rate=\"fast\">Вытащишь — с меня причитается!</prosody></speak>"),
+    ("stranger_4", "<speak><prosody rate=\"fast\">Во, вот так!</prosody><break time=\"200ms\"/> "
+                   "Теперь потихоньку вперёд...<break time=\"240ms\"/> "
+                   "<prosody rate=\"fast\">Давай, родимая, вылезай!</prosody></speak>"),
+    ("stranger_5", "<speak><prosody rate=\"fast\">О-о, вылезла!</prosody><break time=\"220ms\"/> Ну, шеф, спасибо!<break time=\"260ms\"/> "
+                   "<prosody rate=\"medium\">Выручил так выручил —</prosody><break time=\"140ms\"/> "
+                   "<prosody rate=\"slow\">век не забуду!</prosody></speak>"),
 ]
 
 

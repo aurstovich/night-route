@@ -21,10 +21,13 @@ const TEXT_DISP_VILLAGE := "Двенадцатый, видишь огни? Эт�
 const TEXT_DISP_FINAL := "Двенадцатый, принял! Ящики на месте — смена закрыта. Всё, выдыхай. Доезжай спокойно, чайку горячего... Хорошей ночи!"
 const STRANGER_LINES: Array[String] = [
 	"Слышь, шеф! Спасибо, что тормознул! Ты на переезд? Там состав стоит, минут двадцать простоишь, не меньше — так что не гони.",
-	"А я вот свою ласточку в кювет убрал — думал, проскочу. Теперь до утра тут куковать. А фары у тебя хорошие, далеко видно!",
-	"Ну, спасибо, что остановился, не бросил! Пойду в машину, а то зуб на зуб не попадает. Давай, счастливо, шеф!",
+	"А я вот свою ласточку в кювет убрал — думал, проскочу. Слушай, а вытащишь меня? Трос у меня есть, крепкий, буксировочный!",
+	"Зацепи за фаркопы, только трогайся плавно, без рывка. Я рядом постою, послежу. Вытащишь — с меня причитается!",
 ]
 const STRANGER_FILES: Array[String] = ["stranger_1", "stranger_2", "stranger_3"]
+# короткие реплики-реакции на буксировку (вне основного диалога)
+const TEXT_STRANGER_HOOKED := "Во, вот так! Теперь потихоньку вперёд... Давай, родимая, вылезай!"
+const TEXT_STRANGER_TOWED := "О-о, вылезла! Ну, шеф, спасибо! Выручил так выручил — век не забуду!"
 
 var mode: int = Mode.MENU
 var post_material: ShaderMaterial
@@ -460,6 +463,8 @@ func _on_interact() -> void:
 		return
 	if _can_tow_car():
 		stalled.attach_tow(van)
+		if stalled.is_rope_attached():
+			radio.request_voice("stranger_4", STRANGER_SPEAKER, TEXT_STRANGER_HOOKED, 0.25)
 		return
 	if stalled != null and stalled.is_rope_attached() and van.linear_velocity.length() < 0.5:
 		stalled.detach_tow()
@@ -737,6 +742,7 @@ func _update_events(delta: float) -> void:
 		_tow_announced = true
 		branch = "towed"
 		radio_toast_requested.emit("МАШИНА НА ДОРОГЕ")
+		radio.request_voice("stranger_5", STRANGER_SPEAKER, TEXT_STRANGER_TOWED, 0.2)
 	# Машина в кювете: если проехали мимо
 	if not stalled_talked and not _passed_branch and not dialog_active and s_van > _s_stalled + 46.0:
 		_passed_branch = true
