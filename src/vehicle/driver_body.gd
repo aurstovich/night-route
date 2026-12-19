@@ -36,12 +36,12 @@ const WRIST_WHEEL := Vector3(0.0, 0.032, -0.062)
 const WRIST_KNOB := Vector3(0.0, 0.032, -0.100)
 
 # --- рычаги: шар КПП (в локальных координатах _gear_pivot) и неподвижные шары раздатки/третьего рычага
-const KNOB_LOCAL := Vector3(-0.014, 0.394, 0.297)
-const GEAR_KNOB_R := 0.034
-const TRANSFER_KNOB_POS := Vector3(0.035, 1.139, -1.187)
-const TRANSFER_KNOB_R := 0.028
-const THIRD_KNOB_POS := Vector3(0.090, 1.165, -1.120)
-const THIRD_KNOB_R := 0.024
+const KNOB_LOCAL := Vector3(-0.0109, 0.3073, 0.2317)
+const GEAR_KNOB_R := 0.027
+const TRANSFER_KNOB_POS := Vector3(0.0315, 1.0523, -1.2380)
+const TRANSFER_KNOB_R := 0.022
+const THIRD_KNOB_POS := Vector3(0.0874, 1.0645, -1.1982)
+const THIRD_KNOB_R := 0.019
 
 # --- желаемые направления локтей и обход рычагов поворотом локтя вокруг оси плечо–запястье
 const POLE_L := Vector3(-0.30, -1.0, 0.25)

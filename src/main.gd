@@ -433,6 +433,14 @@ func _run_driver_shots(dir: String) -> void:
 	await _shot(dir, "driver_4_shift")
 	await _frames(36)
 
+	# 4b. передача включена, рука снова на руле, взгляд чуть вниз (как в начале рейса):
+	#     рычаги компактной связкой внизу справа, рукав проходит мимо них
+	van._cam_yaw = 0.0
+	van._cam_pitch = -0.30
+	van._apply_cam_look()
+	await _frames(6)
+	await _shot(dir, "driver_2b_gear1_down")
+
 	# 5. педали: сцепление + газ — взгляд вниз на ноги
 	van._cam_yaw = -0.08
 	van._cam_pitch = Van.CAM_PITCH_MIN

@@ -589,24 +589,24 @@ func _build_visuals() -> void:
 	# ковёр на задней стенке кожуха
 	MeshKit.box(root, Vector3(0.39, 0.25, 0.022), Vector3(0.01, 0.865, -0.152), carpet_tex)
 
-	# --- рычаги: тонкие, растут с пола на свободной площадке перед кожухом
-	# рычаг КПП: слева в связке с раздаткой и третьим рычагом, высокий, с чёрным шаром
-	# (ходит по схеме передач; сдвинут чуть правее, чтобы рука не задевала его при рулении)
-	MeshKit.cyl(root, 0.022, 0.028, 0.020, Vector3(-0.080, 0.775, -1.415), plastic_black, Vector3.ZERO, 8)
+	# --- рычаги: компактные, короткие, растут с пола на свободной площадке перед кожухом
+	# (меньше и ниже прежних, с уменьшенными шарами; рычаг КПП сдвинут правее, в связку
+	# с раздаткой и третьим рычагом, чтобы рука водителя проходила мимо и не задевала их)
+	MeshKit.cyl(root, 0.016, 0.022, 0.018, Vector3(-0.060, 0.7765, -1.415), plastic_black, Vector3.ZERO, 8)
 	_gear_pivot = Node3D.new()
-	_gear_pivot.position = Vector3(-0.080, 0.778, -1.415)
+	_gear_pivot.position = Vector3(-0.060, 0.778, -1.415)
 	root.add_child(_gear_pivot)
-	MeshKit.cyl(_gear_pivot, 0.008, 0.011, 0.4979, Vector3(-0.0075, 0.1985, 0.150), paint_in, Vector3(0.6475, 0, 0.0301), 6)
-	MeshKit.sphere(_gear_pivot, 0.034, Vector3(-0.014, 0.394, 0.297), plastic_black, 10, 6)
-	# рычаг раздатки: по центру, тонкий, в чёрном гофрированном чехле у пола
-	MeshKit.cyl(root, 0.008, 0.0105, 0.4172, Vector3(0.0275, 0.9575, -1.294), paint_in, Vector3(0.5335, 0, -0.036), 6)
-	MeshKit.cyl(root, 0.020, 0.034, 0.085, Vector3(0.0216, 0.8167, -1.377), plastic_black, Vector3(0.5335, 0, -0.036), 8)
-	MeshKit.cyl(root, 0.015, 0.021, 0.045, Vector3(0.0234, 0.8597, -1.352), plastic_dark, Vector3(0.5335, 0, -0.036), 8)
-	MeshKit.sphere(root, 0.028, Vector3(0.035, 1.139, -1.187), plastic_black, 10, 6)
+	MeshKit.cyl(_gear_pivot, 0.006, 0.008, 0.389, Vector3(-0.00585, 0.1551, 0.1173), paint_in, Vector3(0.6475, 0, 0.0301), 6)
+	MeshKit.sphere(_gear_pivot, 0.027, Vector3(-0.0109, 0.3073, 0.2317), plastic_black, 10, 6)
+	# рычаг раздатки: по центру, тонкий и короткий, в чёрном гофрированном чехле у пола
+	MeshKit.cyl(root, 0.006, 0.0075, 0.3218, Vector3(0.0258, 0.9164, -1.3183), paint_in, Vector3(0.5335, 0, -0.036), 6)
+	MeshKit.cyl(root, 0.017, 0.028, 0.080, Vector3(0.0216, 0.8167, -1.3771), plastic_black, Vector3(0.5335, 0, -0.036), 8)
+	MeshKit.cyl(root, 0.013, 0.018, 0.042, Vector3(0.0234, 0.8598, -1.3517), plastic_dark, Vector3(0.5335, 0, -0.036), 8)
+	MeshKit.sphere(root, 0.022, Vector3(0.0315, 1.0523, -1.2380), plastic_black, 10, 6)
 	# тонкий рычаг справа, с лёгким наклоном вправо
-	MeshKit.cyl(root, 0.006, 0.008, 0.487, Vector3(0.085, 0.9705, -1.271), paint_in, Vector3(0.6587, 0, -0.0205), 6)
-	MeshKit.cyl(root, 0.014, 0.019, 0.018, Vector3(0.08, 0.774, -1.42), plastic_black, Vector3.ZERO, 8)
-	MeshKit.sphere(root, 0.024, Vector3(0.090, 1.165, -1.120), plastic_black, 8, 5)
+	MeshKit.cyl(root, 0.005, 0.006, 0.3654, Vector3(0.0838, 0.9224, -1.3082), paint_in, Vector3(0.6587, 0, -0.0205), 6)
+	MeshKit.cyl(root, 0.011, 0.015, 0.016, Vector3(0.08, 0.775, -1.42), plastic_black, Vector3.ZERO, 8)
+	MeshKit.sphere(root, 0.019, Vector3(0.0874, 1.0645, -1.1982), plastic_black, 8, 5)
 
 	# --- сиденья: чёрный дерматин с серой тканевой вставкой и светлым кантом
 	for sx in [-0.44, 0.46]:
