@@ -136,6 +136,11 @@ func _connect_signals() -> void:
 	world.tutorial_requested.connect(func(dur: float) -> void: hud.show_tutorial(dur))
 	world.subtitle_requested.connect(func(speaker: String, text: String, dur: float) -> void: hud.show_subtitle(speaker, text, dur))
 	world.radio_toast_requested.connect(func(text: String) -> void: hud.show_radio_toast(text))
+	world.foot_hint_requested.connect(func(dur: float) -> void:
+		if dur > 0.0:
+			hud.show_foot_hint(dur)
+		else:
+			hud.hide_foot_hint())
 	world.run_finished.connect(_on_run_finished)
 
 
@@ -263,7 +268,7 @@ func _exit_app_async(code: int = 0) -> void:
 func _input(event: InputEvent) -> void:
 	# Обзор мышью в кабине (мир в SubViewport, поэтому ввод идёт через Main).
 	if state == "playing" and world != null and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		world.van.apply_look((event as InputEventMouseMotion).relative)
+		world.apply_look((event as InputEventMouseMotion).relative)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -297,7 +302,10 @@ func _set_post_fade(v: float) -> void:
 
 func _process(_delta: float) -> void:
 	if world != null and world.mode == World.Mode.RUN and hud.visible:
-		hud.set_vehicle_status(world.van.get_status())
+		if world.presence == World.Presence.IN_VAN:
+			hud.set_vehicle_status(world.van.get_status())
+		else:
+			hud.hide_vehicle_status()
 
 
 func _on_settings_changed() -> void:
@@ -318,6 +326,9 @@ func _run_debug_plan() -> void:
 		return
 	if _shot_plan == "drivertest":
 		await _run_drivertest()
+		return
+	if _shot_plan == "foottest":
+		await _run_foottest()
 		return
 	if _shot_plan == "quittest":
 		await _frames(20)
@@ -351,6 +362,8 @@ func _run_debug_plan() -> void:
 			await _run_world_shots(dir)
 		"driver":
 			await _run_driver_shots(dir)
+		"foot":
+			await _run_foot_shots(dir)
 		"ui":
 			await _shot(dir, "menu")
 			settings_panel.open()
@@ -803,6 +816,201 @@ func _run_flowtest() -> void:
 	await _frames(3)
 	print("[FLOW] RESULT ok=", ok)
 	_exit_app(0 if ok else 3)
+
+
+func _run_foottest() -> void:
+	## Проверка выхода из фургона и посадки обратно (headless):
+	##  - C при остановленном фургоне запускает анимированный выход (дверь открывается,
+	##    камера едет из-за руля через проём двери наружу, дверь закрывается);
+	##  - фургон остаётся на стояночном тормозе с нейтралью, водитель в кабине скрыт;
+	##  - на ногах: ходьба WASD, сквозь фургон не пройти, E у двери сажает обратно;
+	##  - посадка тоже анимирована (камера через проём на место водителя), после неё
+	##    возвращаются кабина, органы управления и водитель; на ходу выйти нельзя.
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(5)
+	hud.visible = false
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 1)
+	world.ignition_started = true
+	var ok := true
+	var van: Van = world.van
+	await _frames(30)
+	var settle := 0
+	while van.linear_velocity.length() > 0.12 and settle < 240:
+		await _frames(5)
+		settle += 5
+	print("[FOOT] start presence=%d cab_cam=%s prompt='%s' settle=%d" % [world.presence, str(van.cab_camera.current), world._compute_prompt(), settle])
+	ok = ok and world.presence == World.Presence.IN_VAN and van.cab_camera.current and world._compute_prompt().find("[C]") >= 0
+	Input.action_press("clutch", 1.0)
+	await _frames(3)
+	var err: String = van.shift_to(1)
+	await _frames(20)
+	ok = ok and err == "" and van.gear == 1
+	var seat_eye: Vector3 = van.to_global(Van.CAM_EYE)
+	await _tap_action("exit_vehicle")
+	await _frames(2)
+	print("[FOOT] exit_started presence=%d controls=%s gear=%d brake=%s driver_visible=%s foot_cam=%s" % [world.presence, str(van.controls_enabled), van.gear, str(van.parking_brake), str(van.is_driver_visible()), str(world.foot_cam.current)])
+	ok = ok and world.presence == World.Presence.EXITING and not van.controls_enabled and van.gear == 0 and van.parking_brake and not van.is_driver_visible()
+	ok = ok and world.foot_cam.current and not van.cab_camera.current
+	var mid_ok := false
+	var door_mid := -1.0
+	for k in 110:
+		await _frames(1)
+		if world.presence != World.Presence.EXITING:
+			break
+		var d_open: float = van.get_door_open()
+		if door_mid < 0.0 and d_open > 0.25 and d_open < 0.85:
+			door_mid = d_open
+		var cam_p: Vector3 = world.foot_cam.global_position
+		if cam_p.distance_to(seat_eye) > 0.15 and cam_p.distance_to(world._trans_c) > 0.15:
+			mid_ok = true
+	print("[FOOT] exit_mid moved_mid=%s door_mid=%.2f presence=%d" % [str(mid_ok), door_mid, world.presence])
+	ok = ok and mid_ok and door_mid > 0.25 and world.presence == World.Presence.ON_FOOT
+	await _frames(20)
+	var prompt_on_foot: String = world._compute_prompt()
+	print("[FOOT] on_foot presence=%d door=%.2f prompt='%s' foot=%s" % [world.presence, van.get_door_open(), prompt_on_foot, str(world._foot_pos.snapped(Vector3(0.01, 0.01, 0.01)))])
+	ok = ok and world.foot_cam.current and van.get_door_open() < 0.02 and prompt_on_foot == "[E]  Сесть за руль"
+	ok = ok and world._near_driver_door()
+	var stand_pos: Vector3 = world._foot_pos
+	var lp0: Vector3 = van.to_local(stand_pos)
+	var eye_ok: bool = absf((world.foot_cam.global_position.y - stand_pos.y) - World.FOOT_EYE) < 0.08
+	print("[FOOT] stand local_x=%.2f eye_ok=%s" % [lp0.x, str(eye_ok)])
+	ok = ok and lp0.x < -1.3 and eye_ok
+	# ходьба вперёд (W) — остаёмся в пределах длины фургона
+	Input.action_press("accel", 1.0)
+	await _frames(20)
+	Input.action_release("accel")
+	await _frames(10)
+	var walked: float = world._foot_pos.distance_to(stand_pos)
+	var lp_walk: Vector3 = van.to_local(world._foot_pos)
+	print("[FOOT] walked_forward dist=%.2f local=(%.2f, %.2f) vel=%.2f" % [walked, lp_walk.x, lp_walk.z, world._foot_vel.length()])
+	ok = ok and walked > 0.4 and lp_walk.z > -2.5
+	# упор в борт фургона: вправо (к машине) — внутрь коробки не пускает
+	Input.action_press("steer_right", 1.0)
+	await _frames(70)
+	Input.action_release("steer_right")
+	await _frames(8)
+	var lp1: Vector3 = van.to_local(world._foot_pos)
+	print("[FOOT] van_block local_x=%.2f" % lp1.x)
+	ok = ok and lp1.x <= -1.30
+	# отойти назад далеко от двери: подсказки нет, E не сажает
+	Input.action_press("brake", 1.0)
+	await _frames(120)
+	Input.action_release("brake")
+	await _frames(10)
+	var far_ok: bool = not world._near_driver_door()
+	var far_prompt: String = world._compute_prompt()
+	await _tap_action("interact")
+	await _frames(3)
+	print("[FOOT] far_from_door near=%s prompt='%s' presence=%d" % [str(not far_ok), far_prompt, world.presence])
+	ok = ok and far_ok and far_prompt == "" and world.presence == World.Presence.ON_FOOT
+	# вернуться к двери
+	var guard := 0
+	while not world._near_driver_door() and guard < 300:
+		Input.action_press("accel", 1.0)
+		await _frames(4)
+		guard += 4
+	Input.action_release("accel")
+	await _frames(15)
+	print("[FOOT] back_to_door near=%s prompt='%s' frames=%d" % [str(world._near_driver_door()), world._compute_prompt(), guard])
+	ok = ok and world._near_driver_door() and world._compute_prompt() == "[E]  Сесть за руль"
+	# посадка: E → анимация → снова за рулём
+	var stand_eye: Vector3 = world.foot_cam.global_position
+	await _tap_action("interact")
+	await _frames(2)
+	print("[FOOT] enter_started presence=%d controls=%s driver_visible=%s" % [world.presence, str(van.controls_enabled), str(van.is_driver_visible())])
+	ok = ok and world.presence == World.Presence.ENTERING and not van.controls_enabled and not van.is_driver_visible()
+	var enter_mid_ok := false
+	var seat_eye2: Vector3 = van.to_global(Van.CAM_EYE)
+	for k in 120:
+		await _frames(1)
+		if world.presence != World.Presence.ENTERING:
+			break
+		var cp: Vector3 = world.foot_cam.global_position
+		if cp.distance_to(stand_eye) > 0.15 and cp.distance_to(seat_eye2) > 0.12:
+			enter_mid_ok = true
+	print("[FOOT] enter_mid moved_mid=%s presence=%d" % [str(enter_mid_ok), world.presence])
+	ok = ok and enter_mid_ok and world.presence == World.Presence.IN_VAN
+	await _frames(40)
+	var prompt_in_van: String = world._compute_prompt()
+	print("[FOOT] in_van cab_cam=%s controls=%s look=%s driver_visible=%s brake=%s door=%.2f prompt='%s'" % [str(van.cab_camera.current), str(van.controls_enabled), str(van.look_enabled), str(van.is_driver_visible()), str(van.parking_brake), van.get_door_open(), prompt_in_van])
+	ok = ok and van.cab_camera.current and not world.foot_cam.current and van.controls_enabled and van.look_enabled and van.is_driver_visible() and not van.parking_brake
+	ok = ok and van.get_door_open() < 0.02 and prompt_in_van.find("[C]") >= 0
+	# управление снова работает: сцепление + 1-я передача
+	Input.action_press("clutch", 1.0)
+	await _frames(3)
+	await _tap_action("gear_1")
+	await _frames(5)
+	print("[FOOT] controls_restored gear=%d" % van.gear)
+	ok = ok and van.gear == 1
+	# на ходу выйти нельзя
+	Input.action_press("accel", 0.8)
+	await _frames(4)
+	Input.action_release("clutch")
+	await _frames(70)
+	var spd := van.linear_velocity.length()
+	await _tap_action("exit_vehicle")
+	await _frames(4)
+	print("[FOOT] exit_while_moving speed=%.2f presence=%d controls=%s" % [spd, world.presence, str(van.controls_enabled)])
+	ok = ok and spd > 1.0 and world.presence == World.Presence.IN_VAN and van.controls_enabled
+	Input.action_release("accel")
+	Input.action_press("brake", 1.0)
+	Input.action_press("clutch", 1.0)
+	await _frames(80)
+	Input.action_release("brake")
+	Input.action_release("clutch")
+	print("[FOOT] RESULT ok=", ok)
+	_exit_app(0 if ok else 7)
+
+
+func _run_foot_shots(dir: String) -> void:
+	## Кадры выхода из фургона и пешей прогулки: начало выхода, открытая дверь снаружи,
+	## вид на фургон с улицы, вид с дороги на ногах, посадка обратно.
+	main_menu.visible = false
+	hud.visible = false
+	post_material.set_shader_parameter("fade", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	world.debug_teleport_run(RouteProfile.START_S, 0.0, 1)
+	var van: Van = world.van
+	await _frames(40)
+	# 1. выход: камера повернулась к открывающейся двери
+	world._start_exit_van()
+	await _frames(22)
+	await _shot(dir, "foot_1_exit_start")
+	# 1b. камера в проёме двери: шаг наружу
+	await _frames(18)
+	await _shot(dir, "foot_1b_exit_doorway")
+	# 2. снаружи: дверь открыта, камера выходит через проём
+	await _frames(8)
+	world.debug_make_camera(RouteProfile.START_S + 1.4, -4.0, 1.55, RouteProfile.START_S + 0.0, -0.85, 1.18, 50.0)
+	world.foot_cam.current = false
+	await _frames(2)
+	await _shot(dir, "foot_2_door_open_ext")
+	world.debug_clear_camera()
+	world.foot_cam.current = true
+	while world.presence == World.Presence.EXITING:
+		await _frames(1)
+	await _frames(25)
+	# 3. на ногах: обернуться к фургону
+	world._foot_yaw = van.global_transform.basis.get_euler().y - 1.15
+	world._foot_pitch = 0.0
+	await _frames(6)
+	await _shot(dir, "foot_3_on_foot")
+	# 4. вид с дороги на ногах (вперёд по маршруту)
+	world._foot_yaw = van.global_transform.basis.get_euler().y
+	world._foot_pitch = -0.05
+	await _frames(6)
+	await _shot(dir, "foot_4_walk_view")
+	# 5. посадка обратно: E у двери, камера поворачивается к двери и входит
+	world._foot_yaw = van.global_transform.basis.get_euler().y - 1.25
+	await _frames(4)
+	world._start_enter_van()
+	await _frames(21)
+	await _shot(dir, "foot_5_enter")
+	while world.presence == World.Presence.ENTERING:
+		await _frames(1)
+	await _frames(30)
 
 
 func _run_drivertest() -> void:

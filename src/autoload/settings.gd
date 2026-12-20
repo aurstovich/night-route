@@ -120,6 +120,7 @@ func _register_input() -> void:
 	_add_action("gear_reverse", [KEY_Z])
 	_add_action("gear_neutral", [KEY_N])
 	_add_action("interact", [KEY_E])
+	_add_action("exit_vehicle", [KEY_C])
 	_add_action("lights", [KEY_F])
 	_add_action("radio", [KEY_Q])
 	_add_action("wipers", [KEY_R])

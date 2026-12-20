@@ -7,12 +7,23 @@ signal prompt_changed(text: String)
 signal tutorial_requested(duration: float)
 signal subtitle_requested(speaker: String, text: String, duration: float)
 signal radio_toast_requested(text: String)
+signal foot_hint_requested(duration: float)
 signal run_finished(results: Dictionary)
 
 enum Mode { MENU, RUN, ENDING }
+enum Presence { IN_VAN, EXITING, ON_FOOT, ENTERING }
 
 const DISPATCH_SPEAKER := "РАЦИЯ · ДИСПЕТЧЕР"
 const STRANGER_SPEAKER := "НЕЗНАКОМЕЦ"
+
+# --- выход из фургона и пешая прогулка
+const FOOT_EYE := 1.62                         # высота глаз стоящего человека
+const DOOR_APERTURE_LOCAL := Vector3(-0.86, 1.47, -1.02)   # точка в проёме водительской двери (локально фургону)
+const STAND_LOCAL := Vector3(-1.66, 0.0, -0.92)            # место снаружи у водительской двери (локально фургону)
+const EXIT_DUR := 1.75
+const ENTER_DUR := 1.42
+const FOOT_WALK_SPEED := 1.85
+const FOOT_RUN_SPEED := 3.3
 
 const TEXT_DISP_INTRO := "Двенадцатый, приём! Наконец-то! Ящики в фургоне — довезёшь до магазина в Нижних Соснах, и смена закрыта. До полуночи успей, понял? Ни пуха!"
 const TEXT_DISP_ROAD := "Двенадцатый, как слышно? Дорога старая: фонари через один горят, снег метёт. Ты не гони, ладно? Мне тебя потом по частям собирать неохота."
@@ -30,6 +41,7 @@ const TEXT_STRANGER_HOOKED := "Во, вот так! Теперь потихон�
 const TEXT_STRANGER_TOWED := "О-о, вылезла! Ну, шеф, спасибо! Выручил так выручил — век не забуду!"
 
 var mode: int = Mode.MENU
+var presence: int = Presence.IN_VAN
 var post_material: ShaderMaterial
 
 var route: RouteData
@@ -40,6 +52,7 @@ var environment: Environment
 var world_env: WorldEnvironment
 var attract_cam: Camera3D
 var _debug_cam: Camera3D
+var foot_cam: Camera3D
 var snow_follow: Node3D
 
 var crossing: TrainCrossing
@@ -93,6 +106,27 @@ var _elk_t := 0.0
 var _attract_base_pos := Vector3.ZERO
 var _attract_look_pos := Vector3.ZERO
 
+# --- игрок на ногах и переходы «вышел / сел в машину»
+var _foot_pos := Vector3.ZERO      # точка опоры (ноги) на земле, мировые координаты
+var _foot_vel := Vector3.ZERO
+var _foot_yaw := 0.0
+var _foot_pitch := 0.0
+var _foot_s := 0.0
+var _foot_bob_t := 0.0
+var _foot_step_acc := 0.0
+var _trans_t := 0.0
+var _trans_a := Vector3.ZERO       # старт перехода (глаза)
+var _trans_b := Vector3.ZERO       # проём водительской двери
+var _trans_c := Vector3.ZERO       # конец перехода (глаза)
+var _trans_qs := Quaternion.IDENTITY
+var _trans_qd := Quaternion.IDENTITY
+var _trans_qe := Quaternion.IDENTITY
+var _trans_yaw_end := 0.0
+var _trans_step := 0
+var _trans_door_done := false
+var _step_players: Array[AudioStreamPlayer] = []
+var _step_idx := 0
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -117,6 +151,8 @@ func _ready() -> void:
 	_build_attract_camera()
 	_build_radio()
 	_build_ambience()
+	_build_foot_cam()
+	_build_step_audio()
 	_enter_menu_mode()
 
 
@@ -271,6 +307,28 @@ func _build_attract_camera() -> void:
 	attract_cam.look_at(_attract_look_pos, Vector3.UP)
 
 
+func _build_foot_cam() -> void:
+	foot_cam = Camera3D.new()
+	foot_cam.name = "FootCamera"
+	foot_cam.fov = 72.0
+	foot_cam.near = 0.045
+	foot_cam.far = 160.0
+	foot_cam.current = false
+	add_child(foot_cam)
+
+
+func _build_step_audio() -> void:
+	for i in 3:
+		var p := AudioStreamPlayer.new()
+		p.name = "Footstep%d" % (i + 1)
+		p.bus = "SFX"
+		p.stream = AudioLib.sfx("footstep_snow_%d.wav" % (i + 1))
+		p.volume_db = -3.0
+		add_child(p)
+		p.add_to_group("pausable_audio")
+		_step_players.append(p)
+
+
 func _build_radio() -> void:
 	radio = RadioSystem.new()
 	add_child(radio)
@@ -316,6 +374,7 @@ func _on_radio_toast(text: String) -> void:
 func _enter_menu_mode() -> void:
 	mode = Mode.MENU
 	_reset_van_on_route(RouteProfile.START_S, 0.0)
+	_reset_presence_in_van()
 	van.set_cab_mode(false)
 	van.set_lights(0)
 	van.controls_enabled = false
@@ -373,6 +432,7 @@ func _reset_run_state() -> void:
 	_last_prompt = "@@none@@"
 	s_van = RouteProfile.START_S
 	lateral_van = 0.0
+	_reset_presence_in_van()
 
 
 func _set_fade(v: float) -> void:
@@ -393,7 +453,21 @@ func _active_camera() -> Camera3D:
 		return attract_cam
 	if _debug_cam != null and _debug_cam.current:
 		return _debug_cam
+	if presence != Presence.IN_VAN and foot_cam != null and foot_cam.current:
+		return foot_cam
 	return van.cab_camera
+
+
+func apply_look(relative: Vector2) -> void:
+	## Обзор мышью: в кабине — камерой фургона, на ногах — своей (вызывается из Main).
+	if mode != Mode.RUN:
+		return
+	if presence == Presence.IN_VAN:
+		van.apply_look(relative)
+	elif presence == Presence.ON_FOOT:
+		var sens := Van.LOOK_SENS * Settings.mouse_sensitivity
+		_foot_yaw = wrapf(_foot_yaw - relative.x * sens, -PI, PI)
+		_foot_pitch = clampf(_foot_pitch - relative.y * sens, -1.05, 1.05)
 
 
 # ================================================================ ВВОД
@@ -401,6 +475,17 @@ func handle_action_input(event: InputEvent) -> bool:
 	## Обработка действий рейса; вызывается из Main (мир находится в SubViewport).
 	if mode != Mode.RUN or dialog_active or run_finished_flag:
 		return false
+	if presence == Presence.EXITING or presence == Presence.ENTERING:
+		return false
+	if presence == Presence.ON_FOOT:
+		if event.is_action_pressed("interact"):
+			if _near_driver_door():
+				_start_enter_van()
+			return true
+		return false
+	if event.is_action_pressed("exit_vehicle"):
+		_request_exit_van()
+		return true
 	if event.is_action_pressed("interact"):
 		_on_interact()
 		return true
@@ -703,6 +788,12 @@ func _update_run(delta: float) -> void:
 	if mode != Mode.RUN:
 		_emit_prompt("")
 		return
+	if presence == Presence.EXITING:
+		_update_transition(delta, true)
+	elif presence == Presence.ENTERING:
+		_update_transition(delta, false)
+	elif presence == Presence.ON_FOOT:
+		_update_foot(delta)
 	if ignition_started and not run_finished_flag:
 		run_time += delta
 		odometer_run = van.odometer
@@ -785,16 +876,22 @@ func _update_events(delta: float) -> void:
 func _compute_prompt() -> String:
 	if dialog_active or run_finished_flag or mode != Mode.RUN:
 		return ""
+	if presence == Presence.EXITING or presence == Presence.ENTERING:
+		return ""
+	if presence == Presence.ON_FOOT:
+		if _near_driver_door():
+			return "[E]  Сесть за руль"
+		return ""
 	if not van.engine_on:
 		if van.is_starting():
 			return "Удерживайте [E] — стартер крутит…"
 		match van.key_state:
 			0:
-				return "[E]  Взять ключи с панели"
+				return "[E]  Взять ключи с панели     [C]  Выйти из машины"
 			1:
-				return "[E]  Вставить ключ в зажигание"
+				return "[E]  Вставить ключ в зажигание     [C]  Выйти из машины"
 			_:
-				return "[E]  Завести двигатель (удерживайте)"
+				return "[E]  Завести двигатель (удерживайте)     [C]  Выйти из машины"
 	if _near_dest_for_finish():
 		return "[E]  Завершить рейс"
 	if _can_talk_to_stranger():
@@ -804,7 +901,7 @@ func _compute_prompt() -> String:
 	if stalled != null and stalled.is_rope_attached() and van.linear_velocity.length() < 0.5:
 		return "[E]  Отцепить трос"
 	if van.linear_velocity.length() < 0.35:
-		return "[E]  Заглушить двигатель"
+		return "[E]  Заглушить двигатель     [C]  Выйти из машины"
 	return ""
 
 
@@ -861,6 +958,293 @@ func _update_lamps() -> void:
 			light.light_energy = energy
 
 
+# ================================================================ ВЫХОД ИЗ МАШИНЫ / ПЕШКОМ
+func _reset_presence_in_van() -> void:
+	presence = Presence.IN_VAN
+	_foot_vel = Vector3.ZERO
+	_foot_bob_t = 0.0
+	_foot_step_acc = 0.0
+	_trans_t = 0.0
+	_trans_step = 0
+	_trans_door_done = false
+	if foot_cam != null:
+		foot_cam.current = false
+	if van != null:
+		van.set_driver_visible(true)
+		van.parking_brake = false
+		van.set_driver_door(false)
+		van.snap_driver_door()
+
+
+func _request_exit_van() -> void:
+	if presence != Presence.IN_VAN or dialog_active or run_finished_flag:
+		return
+	if van.linear_velocity.length() > 0.8:
+		van.warning.emit("Остановите фургон, чтобы выйти")
+		return
+	_start_exit_van()
+
+
+func _start_exit_van() -> void:
+	## Начало выхода: дверь открывается, камера едет из-за руля через проём двери
+	## наружу (анимация — в _update_transition).
+	presence = Presence.EXITING
+	_trans_t = 0.0
+	_trans_step = 0
+	_trans_door_done = false
+	van.force_neutral()
+	van.parking_brake = true
+	van.controls_enabled = false
+	van.look_enabled = false
+	van.set_driver_visible(false)
+	van.set_driver_door(true)
+	van.set_cab_mode(false)
+	# место снаружи у водительской двери (с привязкой к рельефу и обочине)
+	var stand_w: Vector3 = van.to_global(STAND_LOCAL)
+	var s := route.nearest_s(stand_w, s_van, 25.0)
+	var w := RouteProfile.road_half_width(s, route.total_length)
+	var lat := clampf(route.lateral_offset(stand_w, s), -(w + 0.9), w + 0.9)
+	var gp := _ground_point(s, lat)
+	_foot_pos = gp
+	_foot_s = s
+	_foot_vel = Vector3.ZERO
+	_foot_bob_t = 0.0
+	_foot_step_acc = 0.0
+	var yaw0: float = van.global_transform.basis.get_euler().y
+	_foot_yaw = yaw0
+	_foot_pitch = 0.0
+	_trans_yaw_end = yaw0
+	_trans_a = van.to_global(Van.CAM_EYE)
+	_trans_b = van.to_global(DOOR_APERTURE_LOCAL)
+	_trans_c = gp + Vector3(0.0, FOOT_EYE, 0.0)
+	_trans_qs = (van.global_transform.basis.orthonormalized() * Basis.from_euler(Vector3(Van.CAM_BASE_PITCH, 0.0, 0.0))).get_rotation_quaternion()
+	# смотрим наружу сквозь проём двери (чуть вниз, на дорогу у подножки), а не на петлю двери
+	var look_out: Vector3 = van.to_global(Vector3(-3.0, 1.20, -0.95))
+	_trans_qd = Basis.looking_at(look_out - _trans_a, Vector3.UP).get_rotation_quaternion()
+	_trans_qe = Basis.from_euler(Vector3(0.0, yaw0, 0.0)).get_rotation_quaternion()
+	foot_cam.current = true
+	foot_cam.global_transform = Transform3D(Basis(_trans_qs), _trans_a)
+	_emit_prompt("")
+
+
+func _near_driver_door() -> bool:
+	if presence != Presence.ON_FOOT:
+		return false
+	var lp := van.to_local(_foot_pos)
+	return lp.x < -0.7 and lp.x > -3.2 and lp.z > -2.5 and lp.z < 0.35
+
+
+func _start_enter_van() -> void:
+	## Начало посадки: дверь открывается, камера с улицы через проём едет на место
+	## водителя, дверь закрывается (анимация — в _update_transition).
+	if presence != Presence.ON_FOOT:
+		return
+	presence = Presence.ENTERING
+	_trans_t = 0.0
+	_trans_step = 0
+	_trans_door_done = false
+	_foot_vel = Vector3.ZERO
+	van.set_driver_door(true)
+	var yaw0: float = van.global_transform.basis.get_euler().y
+	_trans_yaw_end = yaw0
+	_trans_a = _foot_pos + Vector3(0.0, FOOT_EYE, 0.0)
+	_trans_b = van.to_global(DOOR_APERTURE_LOCAL)
+	_trans_c = van.to_global(Van.CAM_EYE)
+	_trans_qs = Basis.from_euler(Vector3(_foot_pitch, _foot_yaw, 0.0)).get_rotation_quaternion()
+	_trans_qd = Basis.looking_at(_trans_b - _trans_a, Vector3.UP).get_rotation_quaternion()
+	_trans_qe = (van.global_transform.basis.orthonormalized() * Basis.from_euler(Vector3(Van.CAM_BASE_PITCH, 0.0, 0.0))).get_rotation_quaternion()
+	foot_hint_requested.emit(0.0)
+	_emit_prompt("")
+
+
+func _update_transition(delta: float, is_exit: bool) -> void:
+	_trans_t += delta
+	var t := _trans_t
+	var dur := EXIT_DUR if is_exit else ENTER_DUR
+	var door_close_t := 0.98 if is_exit else 1.06
+	var step1_t := 0.80 if is_exit else 0.46
+	var step2_t := 1.14 if is_exit else 0.74
+	var move1_start := 0.06 if is_exit else 0.32
+	var move1_end := 0.72 if is_exit else 0.80
+	var move2_end := 1.26 if is_exit else 1.36
+	var turn1_start := 0.04 if is_exit else 0.0
+	var turn1_end := 0.52 if is_exit else 0.42
+	var turn2_start := 0.98 if is_exit else 0.80
+	var turn2_end := 1.58 if is_exit else 1.40
+	var pos: Vector3
+	if t <= move1_end:
+		pos = _trans_a.lerp(_trans_b, smoothstep(move1_start, move1_end, t))
+	else:
+		pos = _trans_b.lerp(_trans_c, smoothstep(move1_end, move2_end, t))
+	var q := _trans_qs.slerp(_trans_qd, smoothstep(turn1_start, turn1_end, t))
+	q = q.slerp(_trans_qe, smoothstep(turn2_start, turn2_end, t))
+	foot_cam.global_transform = Transform3D(Basis(q.normalized()), pos)
+	if not _trans_door_done and t >= door_close_t:
+		_trans_door_done = true
+		van.set_driver_door(false)
+	if _trans_step == 0 and t >= step1_t:
+		_trans_step = 1
+		_play_footstep(-2.0)
+	if _trans_step == 1 and t >= step2_t:
+		_trans_step = 2
+		_play_footstep(-1.0)
+	if t >= dur:
+		if is_exit:
+			presence = Presence.ON_FOOT
+			_foot_yaw = _trans_yaw_end
+			_foot_pitch = 0.0
+			_foot_vel = Vector3.ZERO
+			_foot_bob_t = 0.0
+			_foot_step_acc = 0.0
+			_update_foot_cam(0.0)
+			foot_hint_requested.emit(8.0)
+		else:
+			presence = Presence.IN_VAN
+			foot_cam.current = false
+			van.set_driver_visible(true)
+			van.set_cab_mode(true)
+			van.reset_look()
+			van.parking_brake = false
+			van.controls_enabled = true
+			van.look_enabled = true
+		_emit_prompt(_compute_prompt())
+
+
+func _ground_point(s: float, lat: float) -> Vector3:
+	var p := route.sample_point_at(s, lat, 0.0)
+	p.y = route.sample_pos(s).y + _ground_rise(s, lat)
+	return p
+
+
+func _ground_rise(s: float, lateral: float) -> float:
+	## Превышение поверхности над уровнем осевой: дорожное полотно с уклоном к краям,
+	## за кромкой — снежный рельеф (как у меша рельефа), у переезда — расчищенная полоса.
+	var w := RouteProfile.road_half_width(s, route.total_length)
+	var d := absf(lateral)
+	if d <= w:
+		var t := clampf(lateral / w, -1.0, 1.0)
+		return 0.05 * (1.0 - t * t)
+	var y := builder.terrain_rise(s, lateral)
+	var cf := builder._corridor_factor(s)
+	if cf > 0.0:
+		y = lerpf(y, builder.CROSS_CORRIDOR_Y, cf)
+	var k := clampf((d - w) / 0.45, 0.0, 1.0)
+	return lerpf(0.0, y, k)
+
+
+func _update_foot_cam(bob: float) -> void:
+	if foot_cam == null:
+		return
+	var eye := _foot_pos + Vector3(0.0, FOOT_EYE + bob, 0.0)
+	foot_cam.global_transform = Transform3D(Basis.from_euler(Vector3(_foot_pitch, _foot_yaw, 0.0)), eye)
+
+
+func _update_foot(delta: float) -> void:
+	var ix := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
+	var iz := Input.get_action_strength("accel") - Input.get_action_strength("brake")
+	var running := Input.is_action_pressed("clutch")
+	var max_spd := FOOT_RUN_SPEED if running else FOOT_WALK_SPEED
+	var fwd := Vector3(-sin(_foot_yaw), 0.0, -cos(_foot_yaw))
+	var right := Vector3(cos(_foot_yaw), 0.0, -sin(_foot_yaw))
+	var wish := fwd * iz + right * ix
+	if wish.length() > 1.0:
+		wish = wish.normalized()
+	var target_vel := wish * max_spd
+	_foot_vel = _foot_vel.lerp(target_vel, 1.0 - exp(-11.0 * delta))
+	if _foot_vel.length() < 0.02 and wish.length() < 0.01:
+		_foot_vel = Vector3.ZERO
+	var prev := _foot_pos
+	var new_pos := _constrain_foot(_foot_pos + _foot_vel * delta)
+	var moved := new_pos - prev
+	_foot_pos = new_pos
+	var spd := moved.length() / maxf(delta, 0.0001)
+	var bob := 0.0
+	if spd > 0.2:
+		_foot_bob_t += delta * (5.2 + 5.0 * clampf(spd / FOOT_RUN_SPEED, 0.0, 1.0))
+		bob = sin(_foot_bob_t) * 0.03 * clampf(spd / FOOT_WALK_SPEED, 0.0, 1.25)
+		_foot_step_acc += moved.length()
+		if _foot_step_acc >= (1.45 if running else 0.9):
+			_foot_step_acc = 0.0
+			_play_footstep(-2.5 if running else -4.0)
+	else:
+		_foot_step_acc = minf(_foot_step_acc, 0.6)
+	_update_foot_cam(bob)
+
+
+func _constrain_foot(p: Vector3) -> Vector3:
+	# столкновение с фургоном (коробка в его локальных координатах)
+	var lp := van.to_local(p)
+	const VX := 1.32
+	const VZ0 := -2.64
+	const VZ1 := 2.49
+	if lp.x > -VX and lp.x < VX and lp.z > VZ0 and lp.z < VZ1:
+		var push_l := VX + lp.x
+		var push_r := VX - lp.x
+		var push_f := lp.z - VZ0
+		var push_b := VZ1 - lp.z
+		var m := minf(minf(push_l, push_r), minf(push_f, push_b))
+		if m == push_l:
+			lp.x = -VX
+		elif m == push_r:
+			lp.x = VX
+		elif m == push_f:
+			lp.z = VZ0
+		else:
+			lp.z = VZ1
+		p = van.to_global(lp)
+	# столкновение с машиной незнакомца
+	if stalled != null and stalled._car != null and is_instance_valid(stalled._car) and stalled._car.visible and not stalled._car_gone:
+		var cp: Vector3 = stalled._car.global_position
+		if Vector2(p.x - cp.x, p.z - cp.z).length() < 4.5:
+			var cl: Vector3 = stalled._car.to_local(p)
+			const CX := 1.28
+			const CZ := 2.42
+			if absf(cl.x) < CX and absf(cl.z) < CZ:
+				var pl := CX + cl.x
+				var pr := CX - cl.x
+				var pf := cl.z + CZ
+				var pb := CZ - cl.z
+				var mm := minf(minf(pl, pr), minf(pf, pb))
+				if mm == pl:
+					cl.x = -CX
+				elif mm == pr:
+					cl.x = CX
+				elif mm == pf:
+					cl.z = -CZ
+				else:
+					cl.z = CZ
+				p = stalled._car.to_global(cl)
+	# не дальше 30 м от фургона
+	var dv := p - van.global_position
+	if dv.length() > 30.0:
+		p = van.global_position + dv.normalized() * 30.0
+	# в пределах дороги и обочины (до сугробов)
+	var s := route.nearest_s(p, _foot_s, 30.0)
+	var w := RouteProfile.road_half_width(s, route.total_length)
+	var lat := route.lateral_offset(p, s)
+	var lat_lim := w + 0.9
+	if absf(lat) > lat_lim:
+		lat = clampf(lat, -lat_lim, lat_lim)
+		var fr := route.sample_frame(s)
+		p = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * lat
+	s = clampf(s, 1.0, route.total_length - 1.0)
+	_foot_s = s
+	lat = clampf(route.lateral_offset(p, s), -lat_lim, lat_lim)
+	p.y = route.sample_pos(s).y + _ground_rise(s, lat)
+	return p
+
+
+func _play_footstep(vol_db: float = -3.0) -> void:
+	if _step_players.is_empty():
+		return
+	_step_idx = (_step_idx + 1) % _step_players.size()
+	var p := _step_players[_step_idx]
+	if p != null and p.stream != null:
+		p.pitch_scale = randf_range(0.92, 1.08)
+		p.volume_db = vol_db
+		p.play()
+
+
 # ================================================================ ОТЛАДКА / СКРИНШОТЫ
 func debug_make_camera(s: float, lateral: float, up: float, target_s: float, target_lateral: float, target_up: float, fov: float = 60.0) -> Camera3D:
 	if _debug_cam == null:
@@ -888,6 +1272,7 @@ func debug_teleport_run(s: float, lateral: float = 0.0, lights: int = 1) -> void
 	van.controls_enabled = true
 	van.look_enabled = true
 	van.set_lights(lights)
+	_reset_presence_in_van()
 	van.set_cab_mode(true)
 	attract_cam.current = false
 	if _debug_cam != null:

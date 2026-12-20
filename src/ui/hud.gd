@@ -9,6 +9,7 @@ var _sub_text: Label
 var _toast_panel: PanelContainer
 var _toast_label: Label
 var _tutorial_panel: PanelContainer
+var _foot_hint_panel: PanelContainer
 var _status_panel: PanelContainer
 var _status_gear: Label
 var _status_clutch: Label
@@ -21,6 +22,7 @@ var _sub_timer := 0.0
 var _sub_active := false
 var _toast_timer := 0.0
 var _tutorial_timer := 0.0
+var _foot_hint_timer := 0.0
 
 
 func _ready() -> void:
@@ -105,7 +107,7 @@ func _build() -> void:
 	_tutorial_panel.offset_left = 48.0
 	_tutorial_panel.offset_right = 1160.0
 	_tutorial_panel.offset_top = 36.0
-	_tutorial_panel.offset_bottom = 242.0
+	_tutorial_panel.offset_bottom = 288.0
 	_tutorial_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.015, 0.022, 0.035, 0.62), Color(0.42, 0.36, 0.28, 0.45), 1, 20))
 	add_child(_tutorial_panel)
 	var tvb := VBoxContainer.new()
@@ -116,11 +118,36 @@ func _build() -> void:
 		"W / S — газ и тормоз     A / D — руль     Пробел — ручник     Backspace — вернуть на дорогу",
 		"E — взять ключи · вставить в замок · завести · заглушить     F — свет     Q — радио     R — дворники",
 		"Shift — сцепление (зажать)     1 – 4 — передачи     Z — задний ход     N — нейтраль",
+		"C — выйти из машины (когда фургон остановлен)     E у двери — сесть за руль",
 		"Зимой двигатель заводится не сразу — прогрейте его, прежде чем ехать",
 	]:
 		var l := UiKit.label(line, 22, Color(0.82, 0.84, 0.86))
 		tvb.add_child(l)
 	_tutorial_panel.visible = false
+
+	# --- памятка «на ногах» (появляется после выхода из машины)
+	_foot_hint_panel = PanelContainer.new()
+	_foot_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_hint_panel.anchor_left = 0.0
+	_foot_hint_panel.anchor_right = 0.0
+	_foot_hint_panel.anchor_top = 0.0
+	_foot_hint_panel.anchor_bottom = 0.0
+	_foot_hint_panel.offset_left = 48.0
+	_foot_hint_panel.offset_right = 1160.0
+	_foot_hint_panel.offset_top = 36.0
+	_foot_hint_panel.offset_bottom = 158.0
+	_foot_hint_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.015, 0.022, 0.035, 0.62), Color(0.42, 0.36, 0.28, 0.45), 1, 20))
+	add_child(_foot_hint_panel)
+	var fvb := VBoxContainer.new()
+	fvb.add_theme_constant_override("separation", 9)
+	fvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_hint_panel.add_child(fvb)
+	for line in [
+		"W A S D — идти (Shift — бежать)     мышь — осматриваться",
+		"E у водительской двери — сесть за руль",
+	]:
+		fvb.add_child(UiKit.label(line, 22, Color(0.82, 0.84, 0.86)))
+	_foot_hint_panel.visible = false
 
 	# --- статус машины (справа внизу): передача, сцепление, двигатель
 	_status_panel = PanelContainer.new()
@@ -182,6 +209,9 @@ func reset() -> void:
 		_warn_label.visible = false
 	if _status_panel != null:
 		_status_panel.visible = false
+	if _foot_hint_panel != null:
+		_foot_hint_panel.visible = false
+	_foot_hint_timer = 0.0
 	_set_prompt("")
 
 
@@ -202,6 +232,25 @@ func show_warning(text: String, duration: float = 2.4) -> void:
 	_warn_label.text = text
 	_warn_label.visible = true
 	_warn_timer = duration
+
+
+func hide_vehicle_status() -> void:
+	if _status_panel != null:
+		_status_panel.visible = false
+
+
+func show_foot_hint(duration: float = 7.0) -> void:
+	if _foot_hint_panel == null:
+		return
+	_foot_hint_timer = duration
+	_foot_hint_panel.visible = true
+	_foot_hint_panel.modulate.a = 1.0
+
+
+func hide_foot_hint() -> void:
+	_foot_hint_timer = 0.0
+	if _foot_hint_panel != null:
+		_foot_hint_panel.visible = false
 
 
 func set_vehicle_status(st: Dictionary) -> void:
@@ -295,6 +344,12 @@ func _process(delta: float) -> void:
 			_tutorial_panel.modulate.a = clampf(_tutorial_timer / 0.9, 0.0, 1.0)
 			if _tutorial_timer <= 0.0:
 				_tutorial_panel.visible = false
+	if _foot_hint_timer > 0.0:
+		_foot_hint_timer -= delta
+		if _foot_hint_panel != null:
+			_foot_hint_panel.modulate.a = clampf(_foot_hint_timer / 0.9, 0.0, 1.0)
+			if _foot_hint_timer <= 0.0:
+				_foot_hint_panel.visible = false
 	if _warn_timer > 0.0:
 		_warn_timer -= delta
 		if _warn_timer <= 0.0 and _warn_label != null:

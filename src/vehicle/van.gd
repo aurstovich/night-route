@@ -103,6 +103,11 @@ var _pedal_clutch: Node3D
 var _pedal_brake: Node3D
 var _pedal_gas: Node3D
 var _driver: DriverBody
+var _driver_door: Node3D
+var _driver_door_holder: Node3D
+var _door_open := 0.0          # 0 — дверь закрыта, 1 — открыта
+var _door_target := 0.0
+var parking_brake := false     # стояночный тормоз, пока игрок вне машины
 var _headlights: Array[SpotLight3D] = []
 var _headlight_halos: Array[MeshInstance3D] = []
 var _headlight_lens_mat: ShaderMaterial
@@ -118,6 +123,8 @@ var _cabin_loop: AudioStreamPlayer
 var _wiper_player: AudioStreamPlayer
 var _crank_player: AudioStreamPlayer
 var _key_player: AudioStreamPlayer
+var _door_open_sfx: AudioStreamPlayer
+var _door_close_sfx: AudioStreamPlayer
 var _audio_speed_smooth := 0.0
 
 
@@ -221,7 +228,7 @@ func _physics_process(delta: float) -> void:
 
 	if not engine_on:
 		engine_force = 0.0
-		brake = 24.0
+		brake = HANDBRAKE_FORCE if parking_brake else 24.0
 		steering = move_toward(steering, 0.0, 3.0 * delta)
 		if not controls_enabled or not _starting:
 			throttle_input = 0.0
@@ -296,7 +303,7 @@ func _physics_process(delta: float) -> void:
 	# Тяга и тормоза
 	var drive := 0.0
 	var brk := 4.0
-	if handbrake_on:
+	if parking_brake or handbrake_on:
 		brk = HANDBRAKE_FORCE
 	elif brake_input > 0.02:
 		brk = brake_input * SERVICE_BRAKE
@@ -386,6 +393,8 @@ func _build_visuals() -> void:
 	_headlight_lens_mat = _headlight_lens_mat.duplicate() as ShaderMaterial
 	var body_data: Dictionary = VanBodyScript.build(root, _headlight_lens_mat)
 	_tail_mat = body_data.get("tail_mat") as ShaderMaterial
+	_driver_door = body_data.get("driver_door") as Node3D
+	_driver_door_holder = body_data.get("driver_door_holder") as Node3D
 	# «дворники» на лобовом стекле (анимированные, качаются по стеклу)
 	var wiper_x := [0.30, -0.14]
 	for i in 2:
@@ -419,40 +428,43 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(1.85, 0.068, 2.40), Vector3(0, 1.881, -0.78), headliner_mat)
 	MeshKit.box(root, Vector3(1.80, 1.15, 0.07), Vector3(0, 1.30, 0.36), paint_in)
 
-	# боковины кабины: серые дверные карты + кузовной металл стоек
+	# боковины кабины: серые дверные карты + кузовной металл стоек.
+	# На левой (водительской) двери обшивка, откосы, ручка и стеклоподъёмник —
+	# на полотне двери (_driver_door_holder), чтобы уезжать вместе с ней при открытии.
 	for sx in [-1.0, 1.0]:
 		var fsx: float = float(sx)
 		var xw: float = fsx * 0.895
+		var dr: Node3D = _driver_door_holder if (fsx < 0.0 and _driver_door_holder != null) else root
 		# дверная карта (тёмно-серый винил) с выштамповкой
-		MeshKit.box(root, Vector3(0.045, 0.53, 1.38), Vector3(xw, 0.985, -1.13), door_vinyl)
-		MeshKit.box(root, Vector3(0.022, 0.30, 1.16), Vector3(xw + fsx * 0.028, 0.975, -1.10), door_vinyl_dark)
+		MeshKit.box(dr, Vector3(0.045, 0.53, 1.38), Vector3(xw, 0.985, -1.13), door_vinyl)
+		MeshKit.box(dr, Vector3(0.022, 0.30, 1.16), Vector3(xw + fsx * 0.028, 0.975, -1.10), door_vinyl_dark)
 		# подоконник в цвет кузова
-		MeshKit.box(root, Vector3(0.07, 0.05, 1.32), Vector3(xw, 1.255, -1.15), paint_in)
-		# передний угол (между стойкой и окном двери)
+		MeshKit.box(dr, Vector3(0.07, 0.05, 1.32), Vector3(xw, 1.255, -1.15), paint_in)
+		# передний угол (между стойкой и окном двери) — остаётся на кузове
 		MeshKit.box(root, Vector3(0.06, 1.17, 0.42), Vector3(xw, 1.305, -1.77), paint_in)
-		# центральная стойка
+		# центральная стойка — на кузове
 		MeshKit.box(root, Vector3(0.07, 1.17, 0.18), Vector3(xw, 1.305, -0.45), paint_in)
-		# верхняя перекладина над окном
+		# верхняя перекладина над окном — на кузове
 		MeshKit.box(root, Vector3(0.06, 0.11, 1.12), Vector3(xw, 1.865, -1.14), paint_in)
 		# задняя часть борта (до перегородки; грузовой отсек снаружи закрыт кузовом)
 		MeshKit.box(root, Vector3(0.06, 1.17, 0.95), Vector3(xw, 1.305, -0.015), paint_in)
 		# откосы окна передней двери: перекрывают зазор между обшивкой и кузовом
 		var rtx: float = fsx * 0.912
-		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.815, -1.05), paint_in)   # верхний (y 1.79..1.84)
-		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.262, -1.05), paint_in)   # нижний (y 1.237..1.287)
-		MeshKit.box(root, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -1.548), paint_in) # передний (z -1.578..-1.518)
-		MeshKit.box(root, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -0.552), paint_in) # задний (z -0.582..-0.522)
+		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.815, -1.05), paint_in)   # верхний (y 1.79..1.84) — наддверная балка
+		MeshKit.box(dr, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.262, -1.05), paint_in)    # нижний (y 1.237..1.287)
+		MeshKit.box(dr, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -1.548), paint_in)  # передний (z -1.578..-1.518)
+		MeshKit.box(dr, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -0.552), paint_in)  # задний (z -0.582..-0.522)
 		# форточка передней двери
-		MeshKit.box(root, Vector3(0.028, 0.56, 0.028), Vector3(fsx * 0.886, 1.53, -1.40), plastic_black)
-		MeshKit.box(root, Vector3(0.034, 0.045, 0.07), Vector3(fsx * 0.884, 1.30, -1.40), plastic_black)
+		MeshKit.box(dr, Vector3(0.028, 0.56, 0.028), Vector3(fsx * 0.886, 1.53, -1.40), plastic_black)
+		MeshKit.box(dr, Vector3(0.034, 0.045, 0.07), Vector3(fsx * 0.884, 1.30, -1.40), plastic_black)
 		# ручка двери (скоба на ножках)
-		MeshKit.box(root, Vector3(0.05, 0.032, 0.17), Vector3(fsx * 0.850, 1.145, -1.02), plastic_black)
-		MeshKit.box(root, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -1.085), plastic_dark)
-		MeshKit.box(root, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -0.955), plastic_dark)
+		MeshKit.box(dr, Vector3(0.05, 0.032, 0.17), Vector3(fsx * 0.850, 1.145, -1.02), plastic_black)
+		MeshKit.box(dr, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -1.085), plastic_dark)
+		MeshKit.box(dr, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -0.955), plastic_dark)
 		# стеклоподъёмник
-		MeshKit.cyl(root, 0.026, 0.026, 0.03, Vector3(fsx * 0.856, 1.085, -0.66), plastic_dark, Vector3(0, 0, PI * 0.5), 8)
-		MeshKit.box(root, Vector3(0.028, 0.024, 0.105), Vector3(fsx * 0.850, 1.072, -0.612), plastic_black, Vector3(0.4, 0, 0))
-		MeshKit.sphere(root, 0.025, Vector3(fsx * 0.842, 1.058, -0.562), plastic_black, 8, 5)
+		MeshKit.cyl(dr, 0.026, 0.026, 0.03, Vector3(fsx * 0.856, 1.085, -0.66), plastic_dark, Vector3(0, 0, PI * 0.5), 8)
+		MeshKit.box(dr, Vector3(0.028, 0.024, 0.105), Vector3(fsx * 0.850, 1.072, -0.612), plastic_black, Vector3(0.4, 0, 0))
+		MeshKit.sphere(dr, 0.025, Vector3(fsx * 0.842, 1.058, -0.562), plastic_black, 8, 5)
 
 	# передние стойки, козырёк крыши и резиновый уплотнитель лобового
 	for sx in [-1.0, 1.0]:
@@ -723,6 +735,8 @@ func _build_audio() -> void:
 	_wiper_player = _make_player(AudioLib.sfx("wiper_sweep.wav"), "wiper")
 	_crank_player = _make_player(AudioLib.sfx("engine_crank.wav", true), "engine_crank")
 	_key_player = _make_player(AudioLib.sfx("key_jingle.wav"), "key_jingle")
+	_door_open_sfx = _make_player(AudioLib.sfx("door_open.wav"), "door_open")
+	_door_close_sfx = _make_player(AudioLib.sfx("door_close.wav"), "door_close")
 	for p in [_engine_loop, _engine_sub, _tire_loop, _cabin_loop]:
 		if p != null and p.stream != null:
 			p.volume_db = -60.0
@@ -813,6 +827,48 @@ func get_status() -> Dictionary:
 func get_driver_debug() -> Dictionary:
 	## Для тестов и отладочных кадров: положения кистей, стоп, шара рычага.
 	return _driver.debug_state() if _driver != null else {}
+
+
+# ================================================================ ДВЕРЬ И ПОСАДКА
+func set_driver_door(open: bool) -> void:
+	## Открыть/закрыть водительскую дверь (анимация — в _process, звук — здесь).
+	var target := 1.0 if open else 0.0
+	if target == _door_target:
+		return
+	_door_target = target
+	if open:
+		if _door_open_sfx != null and _door_open_sfx.stream != null:
+			_door_open_sfx.play()
+	else:
+		if _door_close_sfx != null and _door_close_sfx.stream != null:
+			_door_close_sfx.play()
+
+
+func snap_driver_door() -> void:
+	## Мгновенно поставить дверь в целевое положение (сброс рейса, меню).
+	_door_open = _door_target
+	if _driver_door != null:
+		_driver_door.rotation.y = -deg_to_rad(64.0) * smoothstep(0.0, 1.0, _door_open)
+
+
+func get_door_open() -> float:
+	return _door_open
+
+
+func set_driver_visible(v: bool) -> void:
+	if _driver != null:
+		_driver.visible = v
+
+
+func is_driver_visible() -> bool:
+	return _driver != null and _driver.visible
+
+
+func force_neutral() -> void:
+	## Поставить рычаг КПП в нейтраль (при выходе из машины).
+	if gear != 0:
+		gear = 0
+		gear_changed.emit(gear)
 
 
 func _refresh_key_visuals() -> void:
@@ -1045,6 +1101,11 @@ func _process(delta: float) -> void:
 		_pedal_clutch.rotation.x = lerpf(_pedal_clutch.rotation.x, 0.18 + c_vis * 0.36, pr)
 		_pedal_brake.rotation.x = lerpf(_pedal_brake.rotation.x, 0.18 + clampf(b_vis, 0.0, 1.0) * 0.32, pr)
 		_pedal_gas.rotation.x = lerpf(_pedal_gas.rotation.x, 0.18 + clampf(g_vis, 0.0, 1.0) * 0.30, pr)
+	# Водительская дверь: плавно открывается и закрывается (петля у передней кромки)
+	if _driver_door != null:
+		if _door_open != _door_target:
+			_door_open = move_toward(_door_open, _door_target, delta / 0.55)
+		_driver_door.rotation.y = -deg_to_rad(64.0) * smoothstep(0.0, 1.0, _door_open)
 	# Тело водителя: руки на руле (вращаются с рулём), переключение передачи
 	# правой рукой (рычаг КПП ходит по схеме передач), ноги нажимают педали
 	if _driver != null:

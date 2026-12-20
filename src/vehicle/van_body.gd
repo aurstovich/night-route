@@ -144,30 +144,56 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	var rk_col := Color(0.10, 0.095, 0.085)
 
 	var st := MeshKit.new_st()
+	var std := MeshKit.new_st()   # полотно водительской двери (левый борт)
 	var door_z0 := -1.86
 	var door_z1 := -0.54
+
+	# --- водительская дверь: отдельное полотно на петле у передней кромки (открывается)
+	var door_pivot := Node3D.new()
+	door_pivot.name = "DriverDoor"
+	door_pivot.position = Vector3(-W, 0.0, door_z0)
+	root.add_child(door_pivot)
+	var door_holder := Node3D.new()
+	door_holder.name = "DriverDoorHolder"
+	door_holder.position = -door_pivot.position
+	door_pivot.add_child(door_holder)
 
 	# ============================================================ БОКОВИНЫ
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
 		var xf := s * W
+		var is_door_side := s < 0.0
 
 		# --- нижний пояс (BOT..0.86): двери серые, арки вырезаны по окружности колёс
-		# зона: [z0, z1, центр арки или -999, арочная ли, серая ли]
+		# зона: [z0, z1, центр арки или -999, арочная ли, серая ли, в полотно двери ли]
 		var lower_zones := [
-			[-1.93, FRONT_Z - ARCH_R, -999.0, false, false],
-			[FRONT_Z - ARCH_R, FRONT_Z + ARCH_R, FRONT_Z, true, true],
-			[FRONT_Z + ARCH_R, door_z1, -999.0, false, true],
-			[door_z1, REAR_Z - ARCH_R, -999.0, false, false],
-			[REAR_Z - ARCH_R, REAR_Z + ARCH_R, REAR_Z, true, false],
-			[REAR_Z + ARCH_R, 1.93, -999.0, false, false],
+			[-1.93, FRONT_Z - ARCH_R, -999.0, false, false, false],
+			[FRONT_Z - ARCH_R, FRONT_Z + ARCH_R, FRONT_Z, true, true, false],
+			[FRONT_Z + ARCH_R, door_z1, -999.0, false, true, false],
+			[door_z1, REAR_Z - ARCH_R, -999.0, false, false, false],
+			[REAR_Z - ARCH_R, REAR_Z + ARCH_R, REAR_Z, true, false, false],
+			[REAR_Z + ARCH_R, 1.93, -999.0, false, false, false],
 		]
+		if is_door_side:
+			# слева — проём водительской двери: нижние полосы двери уходят в полотно,
+			# арка переднего колеса остаётся на кузове
+			lower_zones = [
+				[-1.93, door_z0, -999.0, false, false, false],
+				[door_z0, FRONT_Z - ARCH_R, -999.0, false, true, true],
+				[FRONT_Z - ARCH_R, FRONT_Z + ARCH_R, FRONT_Z, true, true, false],
+				[FRONT_Z + ARCH_R, door_z1, -999.0, false, true, true],
+				[door_z1, REAR_Z - ARCH_R, -999.0, false, false, false],
+				[REAR_Z - ARCH_R, REAR_Z + ARCH_R, REAR_Z, true, false, false],
+				[REAR_Z + ARCH_R, 1.93, -999.0, false, false, false],
+			]
 		for zn in lower_zones:
 			var za: float = zn[0]
 			var zb: float = zn[1]
 			var wz: float = zn[2]
 			var is_arch: bool = zn[3]
 			var is_grey: bool = zn[4]
+			var to_door: bool = zn[5]
+			var zt: SurfaceTool = std if to_door else st
 			var base_c := grey if is_grey else paint
 			var bot_c := (grey_d if is_grey else paint_d).lerp(rust, 0.34)
 			var nseg := 8 if is_arch else 1
@@ -183,28 +209,29 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 					continue
 				var lip_t := clampf((minf(y0a, y0b) - BOT) / 0.37, 0.0, 1.0)
 				var c_lo := bot_c.lerp(base_c, lip_t * 0.75)
-				_quad(st, Vector3(xf, y0a, q0), Vector3(xf, y0b, q1), Vector3(xf, 0.86, q1), Vector3(xf, 0.86, q0),
+				_quad(zt, Vector3(xf, y0a, q0), Vector3(xf, y0b, q1), Vector3(xf, 0.86, q1), Vector3(xf, 0.86, q0),
 					Vector3(s, 0.0, 0.0), c_lo, c_lo, base_c, base_c)
-		# --- пояс 0.86..1.24
+		# --- пояс 0.86..1.24 (полоса двери уходит в полотно на левой стороне)
 		_side_quad(st, xf, s, -1.93, door_z0, 0.86, 1.24, paint_d, paint)
-		_side_quad(st, xf, s, door_z0, door_z1, 0.86, 1.24, grey_d, grey)
+		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 0.86, 1.24, grey_d, grey)
 		_side_quad(st, xf, s, door_z1, 1.93, 0.86, 1.24, paint, paint.lerp(paint_l, 0.35))
 		# --- окна: полоса под окнами 1.24..1.275, над окнами 1.80..1.90
 		_side_quad(st, xf, s, -1.93, door_z0, 1.24, 1.275, paint, paint)
-		_side_quad(st, xf, s, door_z0, door_z1, 1.24, 1.275, grey_d, grey)
+		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 1.24, 1.275, grey_d, grey)
 		_side_quad(st, xf, s, door_z1, 1.93, 1.24, 1.275, paint, paint)
 		_side_quad(st, xf, s, -1.93, door_z0, 1.80, 1.90, paint, paint_l)
-		_side_quad(st, xf, s, door_z0, door_z1, 1.80, 1.90, grey, grey_l)
+		_side_quad(st, xf, s, door_z0, door_z1, 1.80, 1.90, grey, grey_l)   # наддверная балка (неподвижна)
 		_side_quad(st, xf, s, door_z1, 1.93, 1.80, 1.90, paint, paint_l)
 		# --- простенки-стойки между окнами (1.275..1.80)
 		_side_quad(st, xf, s, -1.93, door_z0, 1.275, 1.80, paint, paint)
-		_side_quad(st, xf, s, door_z0, -1.52, 1.275, 1.80, grey, grey)
-		_side_quad(st, xf, s, -0.58, door_z1, 1.275, 1.80, grey, grey)
+		var pil_st: SurfaceTool = std if is_door_side else st
+		_side_quad(pil_st, xf, s, door_z0, -1.52, 1.275, 1.80, grey, grey)
+		_side_quad(pil_st, xf, s, -0.58, door_z1, 1.275, 1.80, grey, grey)
 		_side_quad(st, xf, s, door_z1, -0.35, 1.275, 1.80, paint, paint)
 		_side_quad(st, xf, s, 0.43, 0.82, 1.275, 1.80, paint, paint)
 		_side_quad(st, xf, s, 1.68, 1.93, 1.275, 1.80, paint, paint)
 
-		# --- колёсные арки: накладка-«бровь» и тёмная ниша
+		# --- колёсные арки: накладка-«бровь» и тёмная ниша (остаются на кузове)
 		for wz in [FRONT_Z, REAR_Z]:
 			var a_lo := asin((BOT - AXLE_Y) / ARCH_R)
 			var a_hi := PI - a_lo
@@ -229,13 +256,14 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 				var c_in := Color(0.022, 0.022, 0.026)
 				_quad(st, p0i, p1i, q1i, q0i, Vector3(0.0, -sin(am), -cos(am)), c_in, c_in, c_in, c_in)
 
-		# --- окна: передняя дверь (прозрачное, как изнутри, так и снаружи)
+		# --- окна: передняя дверь (прозрачное, как изнутри, так и снаружи; на двери — едет с ней)
 		var rot_y := -PI * 0.5 if s < 0.0 else PI * 0.5
 		var glass_ext := MatLib.glass(Color(0.30, 0.38, 0.48, 0.07), 0.30)
 		var glass_in := MatLib.glass(Color(0.28, 0.36, 0.48, 0.10), 0.35)
-		MeshKit.quad(root, Vector2(0.96, 0.56), Vector3(s * 0.902, 1.53, -1.03), glass_in, Vector3(0, rot_y, 0))
-		MeshKit.quad(root, Vector2(0.94, 0.53), Vector3(s * 0.952, 1.5375, -1.05), glass_ext, Vector3(0, rot_y, 0))
-		_win_frame_side(st, s * (W + 0.004), -1.05, 0.94, 1.27, 1.805, rubber)
+		var glass_parent: Node3D = door_holder if is_door_side else root
+		MeshKit.quad(glass_parent, Vector2(0.96, 0.56), Vector3(s * 0.902, 1.53, -1.03), glass_in, Vector3(0, rot_y, 0))
+		MeshKit.quad(glass_parent, Vector2(0.94, 0.53), Vector3(s * 0.952, 1.5375, -1.05), glass_ext, Vector3(0, rot_y, 0))
+		_win_frame_side(std if is_door_side else st, s * (W + 0.004), -1.05, 0.94, 1.27, 1.805, rubber)
 
 		# --- грузовые окна (тёмные стёкла + резиновые рамки)
 		var glass_dark := Models.c(Color(0.028, 0.04, 0.055), {"emission": Color(0.04, 0.055, 0.075), "emission_energy": 0.16})
@@ -245,12 +273,26 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		_win_frame_side(st, s * (W + 0.004), 1.25, 0.86, 1.2825, 1.7925, rubber)
 
 		# --- молдинг, швы дверей, ручки, порог
-		_box(st, Vector3(s * (W + 0.004), 1.238, 0.0), Vector3(0.012, 0.024, 3.86), paint_d)
+		if is_door_side:
+			_box(st, Vector3(s * (W + 0.004), 1.238, (-1.93 + door_z0) * 0.5), Vector3(0.012, 0.024, door_z0 + 1.93), paint_d)
+			_box(std, Vector3(s * (W + 0.004), 1.238, (door_z0 + door_z1) * 0.5), Vector3(0.012, 0.024, door_z1 - door_z0), paint_d)
+			_box(st, Vector3(s * (W + 0.004), 1.238, (door_z1 + 1.93) * 0.5), Vector3(0.012, 0.024, 1.93 - door_z1), paint_d)
+		else:
+			_box(st, Vector3(s * (W + 0.004), 1.238, 0.0), Vector3(0.012, 0.024, 3.86), paint_d)
 		# порог-молдинг только между арками и на коротких хвостах (не пересекает колёсные ниши)
-		for seg in [[-1.93, FRONT_Z - ARCH_R], [FRONT_Z + ARCH_R, REAR_Z - ARCH_R], [REAR_Z + ARCH_R, 1.93]]:
+		var thr_segs := [[-1.93, FRONT_Z - ARCH_R, false], [FRONT_Z + ARCH_R, REAR_Z - ARCH_R, false], [REAR_Z + ARCH_R, 1.93, false]]
+		if is_door_side:
+			thr_segs = [
+				[-1.93, FRONT_Z - ARCH_R, false],
+				[FRONT_Z + ARCH_R, door_z1, true],
+				[door_z1, REAR_Z - ARCH_R, false],
+				[REAR_Z + ARCH_R, 1.93, false],
+			]
+		for seg in thr_segs:
 			var sz0: float = seg[0]
 			var sz1: float = seg[1]
-			_box(st, Vector3(s * (W + 0.004), BOT + 0.022, (sz0 + sz1) * 0.5), Vector3(0.016, 0.05, sz1 - sz0), paint_dd.lerp(rust, 0.35))
+			var to_door_seg: bool = seg[2]
+			_box(std if to_door_seg else st, Vector3(s * (W + 0.004), BOT + 0.022, (sz0 + sz1) * 0.5), Vector3(0.016, 0.05, sz1 - sz0), paint_dd.lerp(rust, 0.35))
 		for sz in [door_z0, door_z1, 0.62, 1.70]:
 			var seam_lo := BOT + 0.025
 			for wzs in [FRONT_Z, REAR_Z]:
@@ -260,10 +302,11 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 			var seam_h: float = 1.245 - seam_lo
 			_box(st, Vector3(s * (W + 0.002), seam_lo + seam_h * 0.5, sz), Vector3(0.008, seam_h, 0.012), paint_dd)
 			_box(st, Vector3(s * (W + 0.002), 1.845, sz), Vector3(0.008, 0.10, 0.012), paint_dd)
-		# ручка передней двери
-		_box(st, Vector3(s * (W + 0.006), 1.115, -0.69), Vector3(0.018, 0.05, 0.16), paint_d)
-		_box(st, Vector3(s * (W + 0.016), 1.115, -0.69), Vector3(0.034, 0.028, 0.125), metal_l)
-		_box(st, Vector3(s * (W + 0.020), 1.127, -0.69), Vector3(0.020, 0.010, 0.10), chrome)
+		# ручка передней двери (на полотне двери)
+		var handle_st: SurfaceTool = std if is_door_side else st
+		_box(handle_st, Vector3(s * (W + 0.006), 1.115, -0.69), Vector3(0.018, 0.05, 0.16), paint_d)
+		_box(handle_st, Vector3(s * (W + 0.016), 1.115, -0.69), Vector3(0.034, 0.028, 0.125), metal_l)
+		_box(handle_st, Vector3(s * (W + 0.020), 1.127, -0.69), Vector3(0.020, 0.010, 0.10), chrome)
 		# ручка сдвижной двери
 		_box(st, Vector3(s * (W + 0.005), 1.14, -0.40), Vector3(0.018, 0.07, 0.16), paint_d)
 		_box(st, Vector3(s * (W + 0.013), 1.14, -0.40), Vector3(0.03, 0.045, 0.12), metal_l)
@@ -276,6 +319,9 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		MeshKit.box(root, Vector3(0.030, 0.13, 0.030), Vector3(s * 1.122, 1.505, -1.862), mmetal)
 		MeshKit.box(root, Vector3(0.066, 0.19, 0.125), Vector3(s * 1.130, 1.545, -1.845), mblack)
 		MeshKit.quad(root, Vector2(0.056, 0.168), Vector3(s * 1.130, 1.545, -1.781), MatLib.unlit_color(Color(0.25, 0.32, 0.40), 0.28))
+
+	# порог водительской двери (неподвижный: закрывает щель под полом при открытой двери)
+	_box(st, Vector3(-0.9125, 0.6025, (door_z0 + door_z1) * 0.5), Vector3(0.105, 0.295, door_z1 - door_z0), paint_dd.lerp(rust, 0.16))
 
 	# крышка бензобака (слева)
 	var cap_mat := Models.c(Color(0.30, 0.33, 0.24))
@@ -550,6 +596,13 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	mi.material_override = MatLib.vertex_lit()
 	root.add_child(mi)
 
+	# ============================================================ полотно водительской двери
+	var dmi := MeshInstance3D.new()
+	dmi.name = "DriverDoorMesh"
+	dmi.mesh = MeshKit.commit(std)
+	dmi.material_override = MatLib.vertex_lit()
+	door_holder.add_child(dmi)
+
 	# ============================================================ фонари, номер, снег
 	var tail_mat := MatLib.unlit_color(Color(0.95, 0.16, 0.10), 0.3)
 	tail_mat = tail_mat.duplicate() as ShaderMaterial
@@ -567,7 +620,7 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	MeshKit.box(root, Vector3(0.080, 0.022, 2.80), Vector3(0.43, 2.086, 0.06), snow_mat)
 	# козырёк-снег над лобовым вдоль водостока
 	MeshKit.box(root, Vector3(1.52, 0.028, 0.085), Vector3(0, 1.985, -1.945), snow_mat)
-	return {"tail_mat": tail_mat}
+	return {"tail_mat": tail_mat, "driver_door": door_pivot, "driver_door_holder": door_holder}
 
 
 # ================================================================ КОЛЕСО (визуальное, 0.72 м)
