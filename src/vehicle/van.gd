@@ -12,6 +12,7 @@ signal clutch_changed(pressed: bool)
 signal lights_changed(mode)
 
 const VanBodyScript := preload("res://src/vehicle/van_body.gd")
+const VanInteriorScript := preload("res://src/vehicle/van_interior.gd")
 
 const WHEEL_RADIUS := 0.36
 const WHEEL_ATTACH_Y := 0.55
@@ -113,6 +114,7 @@ var _headlight_halos: Array[MeshInstance3D] = []
 var _headlight_lens_mat: ShaderMaterial
 var _tail_mat: ShaderMaterial
 var _cab_light: OmniLight3D
+var _cargo_light: OmniLight3D
 
 var _engine_loop: AudioStreamPlayer
 var _engine_sub: AudioStreamPlayer
@@ -413,73 +415,26 @@ func _build_visuals() -> void:
 	var plastic_black := Models.c(Color(0.045, 0.045, 0.05))
 	var plastic_dark := Models.c(Color(0.085, 0.085, 0.088))
 	var chrome_dull := Models.c(Color(0.36, 0.37, 0.36))
-	var headliner_mat := Models.c(Color(0.44, 0.44, 0.42))
 	var pad_mat := Models.c(Color(0.09, 0.09, 0.098))
-	var door_vinyl := Models.c(Color(0.135, 0.145, 0.155))    # серые дверные карты
-	var door_vinyl_dark := Models.c(Color(0.105, 0.112, 0.12))
 	var seat_vinyl := Models.m("seat_vinyl.png", {"vertex_color": false, "color": Color(0.95, 0.95, 0.97)})
 	var seat_fabric := Models.m("seat_fabric.png", {"vertex_color": false, "color": Color(0.96, 0.96, 0.98)})
 	var carpet_tex := Models.m("carpet_grey.png", {"vertex_color": false, "color": Color(0.92, 0.92, 0.94)})
-	var floor_tex := Models.m("floor_rubber.png", {"vertex_color": false})
 	var piping := Models.c(Color(0.58, 0.59, 0.58))
 
-	# пол, потолок, задняя перегородка (все стыки с перекрытием, без щелей наружу)
-	MeshKit.box(root, Vector3(1.80, 0.05, 2.40), Vector3(0, 0.74, -0.75), floor_tex)
-	MeshKit.box(root, Vector3(1.85, 0.068, 2.40), Vector3(0, 1.881, -0.78), headliner_mat)
-	MeshKit.box(root, Vector3(1.80, 1.15, 0.07), Vector3(0, 1.30, 0.36), paint_in)
+	# внутренний кузов «буханки»: металлические панели в цвет кузова с рёбрами
+	# жёсткости, потолок с поперечными рёбрами, перегородка с раздвижным окном,
+	# грузовой отсек с арками, лавками и окнами задних дверей, обивка дверей,
+	# пороги и коврики (отдельный модуль; обивка водительской двери едет с полотном)
+	VanInteriorScript.build(root, _driver_door_holder)
 
-	# боковины кабины: серые дверные карты + кузовной металл стоек.
-	# На левой (водительской) двери обшивка, откосы, ручка и стеклоподъёмник —
-	# на полотне двери (_driver_door_holder), чтобы уезжать вместе с ней при открытии.
-	for sx in [-1.0, 1.0]:
-		var fsx: float = float(sx)
-		var xw: float = fsx * 0.895
-		var dr: Node3D = _driver_door_holder if (fsx < 0.0 and _driver_door_holder != null) else root
-		# дверная карта (тёмно-серый винил) с выштамповкой
-		MeshKit.box(dr, Vector3(0.045, 0.53, 1.38), Vector3(xw, 0.985, -1.13), door_vinyl)
-		MeshKit.box(dr, Vector3(0.022, 0.30, 1.16), Vector3(xw + fsx * 0.028, 0.975, -1.10), door_vinyl_dark)
-		# подоконник в цвет кузова
-		MeshKit.box(dr, Vector3(0.07, 0.05, 1.32), Vector3(xw, 1.255, -1.15), paint_in)
-		# передний угол (между стойкой и окном двери) — остаётся на кузове
-		MeshKit.box(root, Vector3(0.06, 1.17, 0.42), Vector3(xw, 1.305, -1.77), paint_in)
-		# центральная стойка — на кузове
-		MeshKit.box(root, Vector3(0.07, 1.17, 0.18), Vector3(xw, 1.305, -0.45), paint_in)
-		# верхняя перекладина над окном — на кузове
-		MeshKit.box(root, Vector3(0.06, 0.11, 1.12), Vector3(xw, 1.865, -1.14), paint_in)
-		# задняя часть борта (до перегородки; грузовой отсек снаружи закрыт кузовом)
-		MeshKit.box(root, Vector3(0.06, 1.17, 0.95), Vector3(xw, 1.305, -0.015), paint_in)
-		# откосы окна передней двери: перекрывают зазор между обшивкой и кузовом
-		var rtx: float = fsx * 0.912
-		MeshKit.box(root, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.815, -1.05), paint_in)   # верхний (y 1.79..1.84) — наддверная балка
-		MeshKit.box(dr, Vector3(0.104, 0.05, 1.06), Vector3(rtx, 1.262, -1.05), paint_in)    # нижний (y 1.237..1.287)
-		MeshKit.box(dr, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -1.548), paint_in)  # передний (z -1.578..-1.518)
-		MeshKit.box(dr, Vector3(0.104, 0.56, 0.06), Vector3(rtx, 1.5385, -0.552), paint_in)  # задний (z -0.582..-0.522)
-		# форточка передней двери
-		MeshKit.box(dr, Vector3(0.028, 0.56, 0.028), Vector3(fsx * 0.886, 1.53, -1.40), plastic_black)
-		MeshKit.box(dr, Vector3(0.034, 0.045, 0.07), Vector3(fsx * 0.884, 1.30, -1.40), plastic_black)
-		# ручка двери (скоба на ножках)
-		MeshKit.box(dr, Vector3(0.05, 0.032, 0.17), Vector3(fsx * 0.850, 1.145, -1.02), plastic_black)
-		MeshKit.box(dr, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -1.085), plastic_dark)
-		MeshKit.box(dr, Vector3(0.04, 0.045, 0.035), Vector3(fsx * 0.868, 1.17, -0.955), plastic_dark)
-		# стеклоподъёмник
-		MeshKit.cyl(dr, 0.026, 0.026, 0.03, Vector3(fsx * 0.856, 1.085, -0.66), plastic_dark, Vector3(0, 0, PI * 0.5), 8)
-		MeshKit.box(dr, Vector3(0.028, 0.024, 0.105), Vector3(fsx * 0.850, 1.072, -0.612), plastic_black, Vector3(0.4, 0, 0))
-		MeshKit.sphere(dr, 0.025, Vector3(fsx * 0.842, 1.058, -0.562), plastic_black, 8, 5)
-
-	# передние стойки, козырёк крыши и резиновый уплотнитель лобового
-	for sx in [-1.0, 1.0]:
-		var fsx2: float = float(sx)
-		MeshKit.box(root, Vector3(0.10, 1.16, 0.10), Vector3(fsx2 * 0.87, 1.31, -1.93), paint_in)
-		MeshKit.box(root, Vector3(0.06, 1.12, 0.07), Vector3(fsx2 * 0.887, 1.33, -1.845), paint_in)
-		MeshKit.box(root, Vector3(0.030, 0.74, 0.03), Vector3(fsx2 * 0.828, 1.48, -1.972), plastic_black)
-	MeshKit.box(root, Vector3(1.80, 0.075, 0.11), Vector3(0, 1.892, -1.93), paint_in)
-	MeshKit.box(root, Vector3(1.70, 0.040, 0.05), Vector3(0, 1.838, -1.962), plastic_black)
 	# зеркало заднего вида
 	MeshKit.box(root, Vector3(0.26, 0.085, 0.04), Vector3(0, 1.775, -1.80), plastic_black)
 	MeshKit.quad(root, Vector2(0.22, 0.058), Vector3(0, 1.775, -1.778), MatLib.glass(Color(0.35, 0.45, 0.55, 0.45), 0.8))
-	# плафон потолочный
-	MeshKit.box(root, Vector3(0.19, 0.03, 0.09), Vector3(0, 1.845, -0.78), plastic_dark)
-	MeshKit.box(root, Vector3(0.15, 0.035, 0.06), Vector3(0, 1.842, -0.78), MatLib.unlit_color(Color(1.0, 0.86, 0.62), 0.55))
+	# плафоны потолочные: в кабине (между рёбрами потолка) и в грузовом отсеке
+	var dome_lens := MatLib.unlit_color(Color(1.0, 0.86, 0.62), 0.55)
+	for dz in [-0.88, 1.11]:
+		MeshKit.box(root, Vector3(0.19, 0.03, 0.10), Vector3(0, 1.842, dz), plastic_dark)
+		MeshKit.box(root, Vector3(0.15, 0.035, 0.065), Vector3(0, 1.839, dz), dome_lens)
 	# ёлочка-ароматизатор на нитке у зеркала (покачивается в поворотах)
 	_freshener_pivot = Node3D.new()
 	_freshener_pivot.position = Vector3(0.0, 1.735, -1.80)
@@ -558,6 +513,24 @@ func _build_visuals() -> void:
 	MeshKit.box(root, Vector3(0.285, 0.066, 0.006), Vector3(0.505, 1.065, -1.479), paint_in)
 	MeshKit.cyl(root, 0.011, 0.013, 0.022, Vector3(0.505, 1.103, -1.470), plastic_black, Vector3(PI * 0.5, 0, 0), 8)
 
+	# --- дефростеры на полке торпедо у лобового (решётки обдува стекла)
+	for dx in [-0.52, 0.0, 0.52]:
+		MeshKit.box(root, Vector3(0.24, 0.006, 0.06), Vector3(dx, 1.194, -1.925), plastic_black)
+		for k in 3:
+			MeshKit.box(root, Vector3(0.20, 0.006, 0.008), Vector3(dx, 1.198, -1.944 + float(k) * 0.019), plastic_dark)
+	# --- поручень пассажира на лицевой панели справа от бардачка
+	MeshKit.box(root, Vector3(0.026, 0.15, 0.026), Vector3(0.78, 1.075, -1.466), plastic_black)
+	for gy in [1.02, 1.13]:
+		MeshKit.cyl(root, 0.012, 0.014, 0.034, Vector3(0.78, gy, -1.488), plastic_dark, Vector3(PI * 0.5, 0, 0), 8)
+	# --- блок управления отопителем под щитком (рычаги) и решётка обдува у пассажира
+	MeshKit.box(root, Vector3(0.125, 0.060, 0.012), Vector3(0.205, 0.905, -1.495), plastic_black)
+	for hx in [0.175, 0.215, 0.250]:
+		MeshKit.box(root, Vector3(0.016, 0.030, 0.014), Vector3(hx, 0.902, -1.484), plastic_dark)
+	MeshKit.box(root, Vector3(0.010, 0.010, 0.008), Vector3(0.175, 0.912, -1.478), chrome_dull)
+	MeshKit.box(root, Vector3(0.22, 0.075, 0.012), Vector3(0.505, 0.885, -1.494), plastic_black)
+	for k in 3:
+		MeshKit.box(root, Vector3(0.19, 0.010, 0.008), Vector3(0.505, 0.862 + float(k) * 0.023, -1.485), plastic_dark)
+
 	# розетка рулевой колонки на панели
 	MeshKit.box(root, Vector3(0.11, 0.11, 0.02), Vector3(-0.44, 0.978, -1.494), plastic_black)
 	# --- руль «буханки»: тонкий обод, широкая накладка с эмблемой «УАЗ», две спицы
@@ -620,24 +593,36 @@ func _build_visuals() -> void:
 	MeshKit.cyl(root, 0.011, 0.015, 0.016, Vector3(0.08, 0.775, -1.42), plastic_black, Vector3.ZERO, 8)
 	MeshKit.sphere(root, 0.019, Vector3(0.0874, 1.0645, -1.1982), plastic_black, 8, 5)
 
-	# --- сиденья: чёрный дерматин с серой тканевой вставкой и светлым кантом
+	# --- сиденья: чёрный дерматин с серой тканевой вставкой, боковыми валиками,
+	#     скруглёнными краями и светлым кантом
 	for sx in [-0.44, 0.46]:
 		var fsx3: float = float(sx)
-		MeshKit.box(root, Vector3(0.34, 0.09, 0.34), Vector3(fsx3, 0.80, -0.62), plastic_dark)
-		# подушка
-		MeshKit.box(root, Vector3(0.48, 0.14, 0.50), Vector3(fsx3, 0.935, -0.62), seat_vinyl)
-		MeshKit.box(root, Vector3(0.33, 0.028, 0.36), Vector3(fsx3, 1.004, -0.60), seat_fabric)
-		MeshKit.box(root, Vector3(0.018, 0.014, 0.44), Vector3(fsx3 - 0.175, 1.007, -0.62), piping)
-		MeshKit.box(root, Vector3(0.018, 0.014, 0.44), Vector3(fsx3 + 0.175, 1.007, -0.62), piping)
-		# спинка
+		# салазки и основание
+		MeshKit.box(root, Vector3(0.045, 0.028, 0.46), Vector3(fsx3 - 0.155, 0.779, -0.62), chrome_dull)
+		MeshKit.box(root, Vector3(0.045, 0.028, 0.46), Vector3(fsx3 + 0.155, 0.779, -0.62), chrome_dull)
+		MeshKit.box(root, Vector3(0.28, 0.10, 0.36), Vector3(fsx3, 0.815, -0.62), plastic_dark)
+		# подушка: дерматин, скруглённый передний край, боковые валики
+		MeshKit.box(root, Vector3(0.48, 0.125, 0.47), Vector3(fsx3, 0.928, -0.625), seat_vinyl)
+		MeshKit.cyl(root, 0.062, 0.062, 0.48, Vector3(fsx3, 0.928, -0.86), seat_vinyl, Vector3(0.0, 0.0, PI * 0.5), 10)
+		MeshKit.box(root, Vector3(0.055, 0.155, 0.45), Vector3(fsx3 - 0.2125, 0.935, -0.625), seat_vinyl)
+		MeshKit.box(root, Vector3(0.055, 0.155, 0.45), Vector3(fsx3 + 0.2125, 0.935, -0.625), seat_vinyl)
+		# тканевая вставка и кант
+		MeshKit.box(root, Vector3(0.33, 0.030, 0.35), Vector3(fsx3, 0.996, -0.60), seat_fabric)
+		MeshKit.box(root, Vector3(0.018, 0.014, 0.43), Vector3(fsx3 - 0.175, 1.008, -0.62), piping)
+		MeshKit.box(root, Vector3(0.018, 0.014, 0.43), Vector3(fsx3 + 0.175, 1.008, -0.62), piping)
+		MeshKit.box(root, Vector3(0.37, 0.014, 0.018), Vector3(fsx3, 1.008, -0.805), piping)
+		# спинка: дерматин, боковые валики, скруглённый верх, тканевая вставка
 		var back := Node3D.new()
 		back.position = Vector3(fsx3, 1.27, -0.36)
 		back.rotation.x = 0.12
 		root.add_child(back)
-		MeshKit.box(back, Vector3(0.48, 0.70, 0.12), Vector3.ZERO, seat_vinyl)
-		MeshKit.box(back, Vector3(0.33, 0.56, 0.022), Vector3(0, 0.01, -0.066), seat_fabric)
-		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(-0.175, 0.0, -0.068), piping)
-		MeshKit.box(back, Vector3(0.018, 0.64, 0.016), Vector3(0.175, 0.0, -0.068), piping)
+		MeshKit.box(back, Vector3(0.48, 0.66, 0.105), Vector3.ZERO, seat_vinyl)
+		MeshKit.cyl(back, 0.052, 0.052, 0.48, Vector3(0.0, 0.33, 0.0), seat_vinyl, Vector3(0.0, 0.0, PI * 0.5), 10)
+		MeshKit.box(back, Vector3(0.055, 0.60, 0.125), Vector3(-0.2125, -0.01, -0.012), seat_vinyl)
+		MeshKit.box(back, Vector3(0.055, 0.60, 0.125), Vector3(0.2125, -0.01, -0.012), seat_vinyl)
+		MeshKit.box(back, Vector3(0.33, 0.54, 0.022), Vector3(0, 0.02, -0.062), seat_fabric)
+		MeshKit.box(back, Vector3(0.018, 0.62, 0.016), Vector3(-0.175, 0.0, -0.068), piping)
+		MeshKit.box(back, Vector3(0.018, 0.62, 0.016), Vector3(0.175, 0.0, -0.068), piping)
 		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, 0.325, -0.068), piping)
 		MeshKit.box(back, Vector3(0.37, 0.016, 0.016), Vector3(0, -0.325, -0.068), piping)
 
@@ -686,15 +671,26 @@ func _build_visuals() -> void:
 
 	# свет в кабине (подсветка приборов)
 	_cab_light = OmniLight3D.new()
-	_cab_light.position = Vector3(0.0, 1.66, -0.95)
+	_cab_light.position = Vector3(0.0, 1.50, -0.95)
 	_cab_light.light_color = Color(0.86, 0.88, 0.74)
-	_cab_light.light_energy = 0.8
-	_cab_light.omni_range = 2.7
-	_cab_light.omni_attenuation = 1.6
+	_cab_light.light_energy = 0.62
+	_cab_light.omni_range = 2.9
+	_cab_light.omni_attenuation = 1.45
 	_cab_light.light_volumetric_fog_energy = 0.0
 	_cab_light.shadow_enabled = false
 	_cab_light.light_specular = 0.0
 	root.add_child(_cab_light)
+	# свет в грузовом отсеке (тёплый, тусклее кабинного)
+	_cargo_light = OmniLight3D.new()
+	_cargo_light.position = Vector3(0.0, 1.48, 1.10)
+	_cargo_light.light_color = Color(0.90, 0.89, 0.78)
+	_cargo_light.light_energy = 0.46
+	_cargo_light.omni_range = 2.9
+	_cargo_light.omni_attenuation = 1.45
+	_cargo_light.light_volumetric_fog_energy = 0.0
+	_cargo_light.shadow_enabled = false
+	_cargo_light.light_specular = 0.0
+	root.add_child(_cargo_light)
 
 
 func _make_pedal(parent: Node3D, pos: Vector3, pad_size: Vector2, pad_mat: Material, strip_mat: Material, arm_mat: Material) -> Node3D:
@@ -802,6 +798,8 @@ func set_cab_mode(active: bool) -> void:
 		cab_camera.current = active
 	if _cab_light != null:
 		_cab_light.visible = active
+	if _cargo_light != null:
+		_cargo_light.visible = active
 	if _driver != null:
 		_driver.set_first_person(active)
 
@@ -1113,6 +1111,8 @@ func _process(delta: float) -> void:
 	# Подсветка кабины: горит, когда активна
 	if _cab_light != null and cab_camera != null:
 		_cab_light.visible = cab_camera.current or engine_on
+	if _cargo_light != null and cab_camera != null:
+		_cargo_light.visible = cab_camera.current or engine_on
 	_update_wipers(delta)
 	_update_freshener(delta)
 	_update_camera_shake(delta)

@@ -262,11 +262,13 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		MeshKit.quad(glass_parent, Vector2(0.94, 0.53), Vector3(s * 0.952, 1.5375, -1.05), glass_ext, Vector3(0, rot_y, 0))
 		_win_frame_side(std if is_door_side else st, s * (W + 0.004), -1.05, 0.94, 1.27, 1.805, rubber)
 
-		# --- грузовые окна (тёмные стёкла + резиновые рамки)
-		var glass_dark := Models.c(Color(0.028, 0.04, 0.055), {"emission": Color(0.04, 0.055, 0.075), "emission_energy": 0.16})
-		MeshKit.quad(root, Vector2(0.78, 0.51), Vector3(s * (W - 0.004), 1.5375, 0.04), glass_dark, Vector3(0, rot_y, 0))
+		# --- боковые окна за передними дверями: прозрачные ночные стёкла в резиновых
+		# рамках (за окном 1 — кабина, за окном 2 — грузовой отсек; внутренний кузов
+		# построен в van_interior.gd)
+		var glass_side := MatLib.glass(Color(0.25, 0.33, 0.45, 0.15), 0.32)
+		MeshKit.quad(root, Vector2(0.78, 0.51), Vector3(s * (W - 0.008), 1.5375, 0.04), glass_side, Vector3(0, rot_y, 0))
 		_win_frame_side(st, s * (W + 0.004), 0.04, 0.78, 1.2825, 1.7925, rubber)
-		MeshKit.quad(root, Vector2(0.86, 0.51), Vector3(s * (W - 0.004), 1.5375, 1.25), glass_dark, Vector3(0, rot_y, 0))
+		MeshKit.quad(root, Vector2(0.86, 0.51), Vector3(s * (W - 0.008), 1.5375, 1.25), glass_side, Vector3(0, rot_y, 0))
 		_win_frame_side(st, s * (W + 0.004), 1.25, 0.86, 1.2825, 1.7925, rubber)
 
 		# --- молдинг, швы дверей, ручки, порог
