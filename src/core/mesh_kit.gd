@@ -115,10 +115,12 @@ static func st_box(st: SurfaceTool, center: Vector3, size: Vector3, color: Color
 	for f in faces:
 		var n: Vector3 = (basis * (f[0] as Vector3)).normalized()
 		var pts: Array = f[1]
+		# Лицевые грани в Godot обходятся по часовой стрелке (если смотреть снаружи),
+		# поэтому вершины грани берём в обратном порядке: 0, 3, 2, 1.
 		var a: Vector3 = center + basis * (pts[0] as Vector3)
-		var b: Vector3 = center + basis * (pts[1] as Vector3)
+		var b: Vector3 = center + basis * (pts[3] as Vector3)
 		var c: Vector3 = center + basis * (pts[2] as Vector3)
-		var d: Vector3 = center + basis * (pts[3] as Vector3)
+		var d: Vector3 = center + basis * (pts[1] as Vector3)
 		st_quad(st, a, b, c, d, n, color)
 
 
@@ -137,16 +139,17 @@ static func st_box_grad(st: SurfaceTool, center: Vector3, size: Vector3, col_bot
 	for f in faces:
 		var n: Vector3 = (basis * (f[0] as Vector3)).normalized()
 		var pts: Array = f[1]
-		var a: Vector3 = center + basis * (pts[0] as Vector3)
-		var b: Vector3 = center + basis * (pts[1] as Vector3)
-		var c: Vector3 = center + basis * (pts[2] as Vector3)
-		var d: Vector3 = center + basis * (pts[3] as Vector3)
+		# Обход по часовой стрелке снаружи (лицевая грань): 0, 3, 2, 1.
+		var p0: Vector3 = pts[0]
+		var p1: Vector3 = pts[1]
+		var p2: Vector3 = pts[2]
+		var p3: Vector3 = pts[3]
 		# Градиент по локальной высоте: нижние вершины — col_bottom, верхние — col_top.
-		st_quad_grad(st, a, b, c, d, n,
-			col_top if (pts[0] as Vector3).y > 0.0 else col_bottom,
-			col_top if (pts[1] as Vector3).y > 0.0 else col_bottom,
-			col_top if (pts[2] as Vector3).y > 0.0 else col_bottom,
-			col_top if (pts[3] as Vector3).y > 0.0 else col_bottom)
+		st_quad_grad(st, center + basis * p0, center + basis * p3, center + basis * p2, center + basis * p1, n,
+			col_top if p0.y > 0.0 else col_bottom,
+			col_top if p3.y > 0.0 else col_bottom,
+			col_top if p2.y > 0.0 else col_bottom,
+			col_top if p1.y > 0.0 else col_bottom)
 
 
 static func st_cylinder(st: SurfaceTool, base: Vector3, top: Vector3, r_base: float, r_top: float, sides: int, col_base: Color, col_top: Color, cap_base: bool = true, cap_top: bool = true) -> void:
@@ -170,15 +173,15 @@ static func st_cylinder(st: SurfaceTool, base: Vector3, top: Vector3, r_base: fl
 		var p11 := top + n1 * r_top
 		if r_top < 0.0001:
 			st_vertex(st, p00, n0, col_base, Vector2(float(i) / sides, 0.0))
-			st_vertex(st, p10, n1, col_base, Vector2(float(i + 1) / sides, 0.0))
 			st_vertex(st, p01, n0 * 0.7 + dir * 0.3, col_top, Vector2(float(i) / sides + 0.5 / sides, 1.0))
+			st_vertex(st, p10, n1, col_base, Vector2(float(i + 1) / sides, 0.0))
 		else:
 			st_vertex(st, p00, n0, col_base, Vector2(float(i) / sides, 0.0))
-			st_vertex(st, p10, n1, col_base, Vector2(float(i + 1) / sides, 0.0))
+			st_vertex(st, p01, n0, col_top, Vector2(float(i) / sides, 1.0))
 			st_vertex(st, p11, n1, col_top, Vector2(float(i + 1) / sides, 1.0))
 			st_vertex(st, p00, n0, col_base, Vector2(float(i) / sides, 0.0))
 			st_vertex(st, p11, n1, col_top, Vector2(float(i + 1) / sides, 1.0))
-			st_vertex(st, p01, n0, col_top, Vector2(float(i) / sides, 1.0))
+			st_vertex(st, p10, n1, col_base, Vector2(float(i + 1) / sides, 0.0))
 	if cap_base and r_base > 0.0001:
 		for i in sides:
 			var a0 := TAU * float(i) / float(sides)
@@ -191,8 +194,8 @@ static func st_cylinder(st: SurfaceTool, base: Vector3, top: Vector3, r_base: fl
 			var a0 := TAU * float(i) / float(sides)
 			var a1 := TAU * float(i + 1) / float(sides)
 			st_vertex(st, top, dir, col_top)
-			st_vertex(st, top + (u * cos(a0) + v * sin(a0)) * r_top, dir, col_top)
 			st_vertex(st, top + (u * cos(a1) + v * sin(a1)) * r_top, dir, col_top)
+			st_vertex(st, top + (u * cos(a0) + v * sin(a0)) * r_top, dir, col_top)
 
 
 static func st_tube(st: SurfaceTool, points: PackedVector3Array, radius: float, color: Color, sides: int = 4, radius_end: float = -1.0) -> void:
@@ -237,11 +240,11 @@ static func st_tube(st: SurfaceTool, points: PackedVector3Array, radius: float, 
 			var c: Dictionary = r1[s2]
 			var d: Dictionary = r1[s]
 			st_vertex(st, a["p"], a["n"], color)
-			st_vertex(st, b["p"], b["n"], color)
+			st_vertex(st, d["p"], d["n"], color)
 			st_vertex(st, c["p"], c["n"], color)
 			st_vertex(st, a["p"], a["n"], color)
 			st_vertex(st, c["p"], c["n"], color)
-			st_vertex(st, d["p"], d["n"], color)
+			st_vertex(st, b["p"], b["n"], color)
 
 
 static func commit(st: SurfaceTool) -> ArrayMesh:

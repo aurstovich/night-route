@@ -22,7 +22,7 @@ DISPATCH_LINES = [
                    "довезёшь до магазина в Нижних Соснах,<break time=\"140ms\"/> и смена закрыта.<break time=\"260ms\"/> "
                    "До полуночи успей, понял?<break time=\"220ms\"/> <prosody rate=\"slow\">Ни пуха!</prosody></speak>"),
     ("disp_road", "<speak><prosody rate=\"medium\">Двенадцатый, как слышно?</prosody><break time=\"260ms\"/> "
-                  "Дорога старая:<break time=\"110ms\"/> фонари через один горят,<break time=\"140ms\"/> снег метёт.<break time=\"240ms\"/> "
+                  "Дорога старая:<break time=\"110ms\"/> фонарей нет,<break time=\"140ms\"/> темень — хоть глаз выколи,<break time=\"120ms\"/> снег метёт.<break time=\"240ms\"/> "
                   "<prosody rate=\"slow\">Ты не гони, ладно?</prosody><break time=\"230ms\"/> "
                   "<prosody rate=\"fast\">Мне тебя потом по частям собирать неохота.</prosody></speak>"),
     ("disp_passed", "<speak><prosody rate=\"medium\">Двенадцатый, аварийка на обочине — видел?</prosody><break time=\"240ms\"/> "

@@ -290,7 +290,7 @@ func _build_track(deck_half_x: float) -> void:
 	mi_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_frame_root.add_child(mi_s)
 
-	# --- рельсы: подошва потемнее, головка светлее (ловит свет фар и фонаря)
+	# --- рельсы: подошва потемнее, головка светлее (ловит свет фар)
 	var st_r := MeshKit.new_st()
 	var rail_len := TRACK_HALF * 2.0
 	for rz in [-0.76, 0.76]:

@@ -1,7 +1,7 @@
 class_name RouteBuilder
 extends Node3D
 ## Процедурная сборка всего мира вдоль маршрута: дорога, рельеф, сугробы,
-## столбы с проводами и фонарями, ели, гаражи, деревня, магазин, знаки, коллизии.
+## столбы с проводами, ели, гаражи, деревня, магазин, знаки, коллизии.
 
 const ROAD_ROW_STEP := 3.0
 const TERRAIN_ROW_STEP := 4.0
@@ -13,8 +13,6 @@ const SNOWBANK_PROFILE: Array[Vector2] = [
 ]
 const POLE_START_S := 8.5
 const POLE_SPACING := 46.0
-const LAMP_DEAD: Array[int] = [3, 11, 18, 27, 36, 41, 50, 58, 66]
-const LAMP_FLICKER: Array[int] = [5, 15, 25, 33, 47, 55, 64]
 const COLLIDER_SEG := 5.0
 # Расчищенная полоса отвода вдоль ж/д пути у переезда (по дуге s от переезда)
 const CROSS_CORRIDOR_HALF := 7.0
@@ -22,8 +20,6 @@ const CROSS_CORRIDOR_BLEND := 14.0
 const CROSS_CORRIDOR_Y := -0.26
 
 var route: RouteData
-var lamps: Array[Dictionary] = []
-var shop_light: OmniLight3D
 
 
 func build(route_data: RouteData) -> void:
@@ -259,10 +255,9 @@ func _build_snowbanks() -> void:
 	add_child(mi)
 
 
-# ================================================================ СТОЛБЫ, ПРОВОДА, ФОНАРИ
+# ================================================================ СТОЛБЫ И ПРОВОДА
 func _build_poles_and_wires() -> void:
-	var mesh_lamp := Models.pole_mesh(true)
-	var mesh_plain := Models.pole_mesh(false)
+	var mesh_pole := Models.pole_mesh()
 	var pole_mat := MatLib.vertex_lit()
 	var wire_st := MeshKit.new_st()
 	var prev_attach: Array = []
@@ -278,17 +273,14 @@ func _build_poles_and_wires() -> void:
 		if pole_cf > 0.0:
 			pole_gy = lerpf(pole_gy, CROSS_CORRIDOR_Y - 0.07, pole_cf)
 		base.y += pole_gy
-		var has_arm := true
-		var is_dead := idx in LAMP_DEAD
-		var is_flicker := idx in LAMP_FLICKER
 		var node := Node3D.new()
 		node.name = "Pole_%d" % idx
 		node.transform = Transform3D(route.ground_basis(s), base)
 		add_child(node)
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh_lamp if has_arm else mesh_plain
+		mi.mesh = mesh_pole
 		mi.material_override = pole_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		node.add_child(mi)
 
 		var attach_world: Array = []
@@ -298,36 +290,6 @@ func _build_poles_and_wires() -> void:
 			for wi in 3:
 				_add_wire(wire_st, prev_attach[wi], attach_world[wi], idx * 3 + wi)
 		prev_attach = attach_world
-
-		if has_arm:
-			var bulb_local: Vector3 = Models.POLE_LAMP_ANCHOR + Vector3(0, 0.02, 0)
-			if is_dead:
-				MeshKit.sphere(node, 0.085, bulb_local, Models.c(Color(0.10, 0.10, 0.10)), 8, 5)
-			else:
-				MeshKit.sphere(node, 0.095, bulb_local, MatLib.unlit_color(Color(1.0, 0.72, 0.42), 3.2), 8, 5)
-				var hp := Models.POLE_LAMP_ANCHOR + Vector3(0, -0.04, 0)
-				var halo_big := MeshKit.make_halo(node, hp, Color(1.0, 0.62, 0.30, 0.50), 4.2)
-				var halo_small := MeshKit.make_halo(node, hp, Color(1.0, 0.78, 0.48, 0.9), 1.6)
-				var light := OmniLight3D.new()
-				light.position = hp + Vector3(0, -0.08, 0)
-				light.light_color = Color(1.0, 0.62, 0.30)
-				light.light_energy = 13.0
-				light.omni_range = 32.0
-				light.omni_attenuation = 1.15
-				light.light_volumetric_fog_energy = 2.8
-				light.light_specular = 0.0
-				light.shadow_enabled = false
-				light.visible = false
-				node.add_child(light)
-				lamps.append({
-					"light": light,
-					"pos": node.transform * hp,
-					"base_energy": 13.0,
-					"flicker": is_flicker,
-					"phase": float(idx) * 1.37,
-					"halo_big": halo_big,
-					"halo_small": halo_small,
-				})
 		idx += 1
 		s += POLE_SPACING
 
@@ -474,6 +436,17 @@ func _build_yard() -> void:
 	MeshKit.box(booth, Vector3(0.95, 1.05, 0.06), Vector3(-0.45, 1.62, 1.47), Models.c(Color(0.08, 0.07, 0.06)))
 	MeshKit.quad(booth, Vector2(0.86, 0.96), Vector3(-0.45, 1.62, 1.51), MatLib.unlit_tex("window_warm_1.png", 0.86, {"color": Color(1.0, 0.92, 0.8)}))
 	MeshKit.box(booth, Vector3(0.92, 2.0, 0.08), Vector3(0.62, 1.08, 1.46), Models.m("wood_dark.png", {"color": Color(0.6, 0.52, 0.42), "vertex_color": false}))
+	# тёплый свет из окна сторожки на снег у ворот
+	var booth_light := OmniLight3D.new()
+	booth_light.position = Vector3(-0.45, 1.55, 2.05)
+	booth_light.light_color = Color(1.0, 0.72, 0.42)
+	booth_light.light_energy = 2.6
+	booth_light.omni_range = 14.0
+	booth_light.omni_attenuation = 1.4
+	booth_light.light_volumetric_fog_energy = 1.4
+	booth_light.light_specular = 0.0
+	booth_light.shadow_enabled = false
+	booth.add_child(booth_light)
 
 
 # ================================================================ ДЕРЕВНЯ НИЖНИЕ СОСНЫ
@@ -597,14 +570,13 @@ func _build_shop() -> void:
 	var light := OmniLight3D.new()
 	light.position = data["lamp_pos"]
 	light.light_color = Color(1.0, 0.72, 0.43)
-	light.light_energy = 3.6
-	light.omni_range = 16.0
-	light.omni_attenuation = 1.3
-	light.light_volumetric_fog_energy = 1.8
+	light.light_energy = 3.8
+	light.omni_range = 18.0
+	light.omni_attenuation = 1.25
+	light.light_volumetric_fog_energy = 2.0
 	light.light_specular = 0.0
 	light.shadow_enabled = false
 	shop.add_child(light)
-	shop_light = light
 
 	# снежная площадка перед магазином (большая, в тон рельефу, без резкого квадрата)
 	var snow := Models.m("snowbank.png", {"color": Color(0.84, 0.87, 0.94)})

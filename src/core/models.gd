@@ -5,7 +5,6 @@ extends RefCounted
 ## лось) — в локальную -Z; поезд едет вдоль локальной +X.
 
 const POLE_HEIGHT := 8.0
-const POLE_LAMP_ANCHOR := Vector3(-2.15, 6.30, 0.0)
 const WIRE_ATTACH_X: Array[float] = [-0.8, 0.0, 0.8]
 const WIRE_ATTACH_Y := 7.62
 
@@ -59,12 +58,11 @@ static func tree_mesh(variant: int) -> ArrayMesh:
 	return MeshKit.commit(st)
 
 
-# ---------------------------------------------------------------- столб ЛЭП с фонарём
-static func pole_mesh(has_lamp: bool) -> ArrayMesh:
+# ---------------------------------------------------------------- столб ЛЭП
+static func pole_mesh() -> ArrayMesh:
 	var st := MeshKit.new_st()
 	var wood := Color(0.27, 0.215, 0.16)
 	var wood_dark := Color(0.19, 0.15, 0.115)
-	var metal := Color(0.17, 0.18, 0.18)
 	var ceramic := Color(0.55, 0.60, 0.62)
 	# Столб (чуть сужается кверху)
 	MeshKit.st_cylinder(st, Vector3.ZERO, Vector3(0, POLE_HEIGHT, 0), 0.17, 0.105, 6, wood_dark, wood, true, true)
@@ -80,14 +78,6 @@ static func pole_mesh(has_lamp: bool) -> ArrayMesh:
 	# Нижняя траверса: пара изоляторов
 	for ax in [-0.55, 0.55]:
 		MeshKit.st_cylinder(st, Vector3(ax, 6.83, 0), Vector3(ax, 6.98, 0), 0.05, 0.038, 6, ceramic, ceramic, false, true)
-	if has_lamp:
-		# Кронштейн фонаря в сторону дороги (локальная -X)
-		MeshKit.st_box(st, Vector3(-1.05, 6.52, 0), Vector3(2.15, 0.075, 0.075), metal)
-		MeshKit.st_box(st, Vector3(-0.55, 6.30, 0), Vector3(1.35, 0.055, 0.055), metal, Basis(Vector3.BACK, 0.33))
-		# Плафон-конус над лампой
-		var lx := POLE_LAMP_ANCHOR.x
-		MeshKit.st_cylinder(st, Vector3(lx, 6.32, 0), Vector3(lx, 6.56, 0), 0.40, 0.10, 8, Color(0.14, 0.16, 0.15), metal, true, true)
-		MeshKit.st_cylinder(st, Vector3(lx, 6.44, 0), Vector3(lx, 6.59, 0), 0.09, 0.07, 6, metal, metal, true, true)
 	return MeshKit.commit(st)
 
 
@@ -103,8 +93,12 @@ static func add_gable_attic(parent: Node3D, width: float, depth: float, roof_h: 
 		var b := Vector3(hw, y_base, z)
 		var tp := Vector3(0, y_base + roof_h, z)
 		MeshKit.st_vertex(st, a, n, Color.WHITE, Vector2(0.0, y_base * 0.5))
-		MeshKit.st_vertex(st, b, n, Color.WHITE, Vector2(1.0, y_base * 0.5))
-		MeshKit.st_vertex(st, tp, n, Color.WHITE, Vector2(0.5, (y_base + roof_h) * 0.5))
+		if sz > 0.0:
+			MeshKit.st_vertex(st, tp, n, Color.WHITE, Vector2(0.5, (y_base + roof_h) * 0.5))
+			MeshKit.st_vertex(st, b, n, Color.WHITE, Vector2(1.0, y_base * 0.5))
+		else:
+			MeshKit.st_vertex(st, b, n, Color.WHITE, Vector2(1.0, y_base * 0.5))
+			MeshKit.st_vertex(st, tp, n, Color.WHITE, Vector2(0.5, (y_base + roof_h) * 0.5))
 	var mi := MeshInstance3D.new()
 	mi.mesh = MeshKit.commit(st)
 	mi.material_override = mat
@@ -186,6 +180,17 @@ static func add_izba(parent: Node3D, opts: Dictionary = {}) -> void:
 		if is_warm:
 			var tex_name := "window_warm_1.png" if (idx + variant) % 2 == 0 else "window_warm_2.png"
 			MeshKit.quad(parent, wsize, wp, MatLib.unlit_tex(tex_name, 1.25, {"color": Color(1.0, 0.96, 0.88)}))
+			# тёплый свет из окна на снег и стену: в деревне нет фонарей, только окна
+			var glow := OmniLight3D.new()
+			glow.position = wp + Vector3(0.0, -0.25, 0.65)
+			glow.light_color = Color(1.0, 0.68, 0.38)
+			glow.light_energy = 1.35
+			glow.omni_range = 7.5
+			glow.omni_attenuation = 1.5
+			glow.light_volumetric_fog_energy = 1.1
+			glow.light_specular = 0.0
+			glow.shadow_enabled = false
+			parent.add_child(glow)
 		else:
 			MeshKit.quad(parent, wsize, wp, m("window_dark.png", {"vertex_color": false}))
 		idx += 1

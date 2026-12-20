@@ -27,9 +27,13 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	if n.length_squared() < 1e-12:
 		return
 	n = n.normalized()
-	if n.dot(out_dir) < 0.0:
-		n = -n
-	MeshKit.st_quad_grad(st, a, b, c, d, n, ca, cb, cc, cd)
+	var out_n := out_dir.normalized()
+	if n.dot(out_n) > 0.0:
+		# обход против часовой стрелки снаружи: для лицевой грани Godot (по часовой)
+		# разворачиваем вершины, иначе нормаль подсветки перевернётся
+		MeshKit.st_quad_grad(st, a, d, c, b, out_n, ca, cd, cc, cb)
+	else:
+		MeshKit.st_quad_grad(st, a, b, c, d, out_n, ca, cb, cc, cd)
 
 
 static func _quad1(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, out_dir: Vector3, col: Color) -> void:
@@ -40,12 +44,15 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out_dir: V
 	var n := (b - a).cross(c - a)
 	if n.length_squared() < 1e-12:
 		return
-	n = n.normalized()
-	if n.dot(out_dir) < 0.0:
-		n = -n
-	MeshKit.st_vertex(st, a, n, ca, Vector2(0.0, 1.0))
-	MeshKit.st_vertex(st, b, n, cb, Vector2(0.5, 0.0))
-	MeshKit.st_vertex(st, c, n, cc, Vector2(1.0, 1.0))
+	var out_n := out_dir.normalized()
+	if n.dot(out_n) > 0.0:
+		MeshKit.st_vertex(st, a, out_n, ca, Vector2(0.0, 1.0))
+		MeshKit.st_vertex(st, c, out_n, cc, Vector2(1.0, 1.0))
+		MeshKit.st_vertex(st, b, out_n, cb, Vector2(0.5, 0.0))
+	else:
+		MeshKit.st_vertex(st, a, out_n, ca, Vector2(0.0, 1.0))
+		MeshKit.st_vertex(st, b, out_n, cb, Vector2(0.5, 0.0))
+		MeshKit.st_vertex(st, c, out_n, cc, Vector2(1.0, 1.0))
 
 
 static func _box(st: SurfaceTool, center: Vector3, size: Vector3, col: Color, basis: Basis = Basis.IDENTITY) -> void:

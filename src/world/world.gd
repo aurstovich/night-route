@@ -18,13 +18,14 @@ enum Presence { IN_VAN, EXITING, ON_FOOT, ENTERING }
 
 const DISPATCH_SPEAKER := "РАЦИЯ · ДИСПЕТЧЕР"
 const STRANGER_SPEAKER := "НЕЗНАКОМЕЦ"
+const SKY_SHADER := preload("res://src/fx/psx_sky.gdshader")
 
 # --- пешая часть (константы живут в FootController; эти два имени — для тестов)
 const FOOT_EYE := FootController.FOOT_EYE
 const FOOT_CROUCH_EYE := FootController.FOOT_CROUCH_EYE
 
 const TEXT_DISP_INTRO := "Двенадцатый, приём! Наконец-то! Ящики в фургоне — довезёшь до магазина в Нижних Соснах, и смена закрыта. До полуночи успей, понял? Ни пуха!"
-const TEXT_DISP_ROAD := "Двенадцатый, как слышно? Дорога старая: фонари через один горят, снег метёт. Ты не гони, ладно? Мне тебя потом по частям собирать неохота."
+const TEXT_DISP_ROAD := "Двенадцатый, как слышно? Дорога старая: фонарей нет, темень — хоть глаз выколи, снег метёт. Ты не гони, ладно? Мне тебя потом по частям собирать неохота."
 const TEXT_DISP_PASSED := "Двенадцатый, аварийка на обочине — видел? Рядом никого? Понял... Ладно, я в дежурку стукну, пусть проверят. Ты езжай, не задерживайся."
 const TEXT_DISP_VILLAGE := "Двенадцатый, видишь огни? Это Нижние Сосны. Магазин справа, у самой дороги, с вывеской. Притормози, не проскочи — потом по сугробам бегать!"
 const TEXT_DISP_FINAL := "Двенадцатый, принял! Ящики на месте — смена закрыта. Всё, выдыхай. Доезжай спокойно, чайку горячего... Хорошей ночи!"
@@ -48,6 +49,8 @@ var van: Van
 var radio: RadioSystem
 var environment: Environment
 var world_env: WorldEnvironment
+var moon_light: DirectionalLight3D
+var menu_key_light: SpotLight3D
 var attract_cam: Camera3D
 var _debug_cam: Camera3D
 var snow_follow: Node3D
@@ -61,7 +64,6 @@ var crossing: TrainCrossing
 var stalled: StalledCarEvent
 
 var _wind: AudioStreamPlayer
-var _buzz: AudioStreamPlayer3D
 
 # --- позиции событий на трассе
 var _s_elk := 0.0
@@ -176,60 +178,70 @@ func _build_environment() -> void:
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.018, 0.026, 0.048)
-	sky_mat.sky_horizon_color = Color(0.085, 0.115, 0.170)
-	sky_mat.sky_curve = 0.14
-	sky_mat.ground_bottom_color = Color(0.025, 0.032, 0.045)
-	sky_mat.ground_horizon_color = Color(0.085, 0.115, 0.170)
-	sky_mat.ground_curve = 0.08
-	sky_mat.sun_angle_max = 0.0
-	sky_mat.sun_curve = 0.01
-	sky_mat.energy_multiplier = 0.8
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = SKY_SHADER
+	sky_mat.set_shader_parameter("zenith_color", Color(0.006, 0.010, 0.022))
+	sky_mat.set_shader_parameter("horizon_color", Color(0.022, 0.034, 0.062))
+	sky_mat.set_shader_parameter("ground_color", Color(0.008, 0.011, 0.018))
+	sky_mat.set_shader_parameter("energy", 0.55)
+	sky_mat.set_shader_parameter("star_density", 0.55)
+	sky_mat.set_shader_parameter("star_brightness", 1.35)
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	environment.sky = sky
 
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.26, 0.32, 0.48)
-	environment.ambient_light_energy = 0.85
+	environment.ambient_light_color = Color(0.16, 0.21, 0.38)
+	environment.ambient_light_energy = 0.30
 	environment.ambient_light_sky_contribution = 0.0
 
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.25
+	environment.tonemap_exposure = 1.15
 	environment.tonemap_white = 1.0
 
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.68
-	environment.glow_strength = 0.95
-	environment.glow_bloom = 0.12
+	environment.glow_intensity = 0.55
+	environment.glow_strength = 1.0
+	environment.glow_bloom = 0.06
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	environment.glow_hdr_threshold = 0.9
-	environment.glow_hdr_scale = 1.6
+	environment.glow_hdr_scale = 2.0
 
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.11, 0.14, 0.20)
-	environment.fog_light_energy = 0.85
-	environment.fog_density = 0.009
-	environment.fog_sky_affect = 0.85
+	environment.fog_light_color = Color(0.035, 0.050, 0.085)
+	environment.fog_light_energy = 0.6
+	environment.fog_density = 0.012
+	environment.fog_sky_affect = 0.8
 	environment.fog_aerial_perspective = 0.0
 	environment.fog_sun_scatter = 0.0
 
 	environment.volumetric_fog_enabled = Settings.volumetric_fog
-	environment.volumetric_fog_density = 0.032
+	environment.volumetric_fog_density = 0.04
 	environment.volumetric_fog_albedo = Color(0.72, 0.78, 0.88)
-	environment.volumetric_fog_emission = Color(0.02, 0.026, 0.04)
-	environment.volumetric_fog_emission_energy = 0.6
-	environment.volumetric_fog_anisotropy = 0.6
-	environment.volumetric_fog_length = 76.0
+	environment.volumetric_fog_emission = Color(0.006, 0.009, 0.018)
+	environment.volumetric_fog_emission_energy = 0.35
+	environment.volumetric_fog_anisotropy = 0.68
+	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_detail_spread = 2.0
-	environment.volumetric_fog_ambient_inject = 0.55
-	environment.volumetric_fog_sky_affect = 0.7
+	environment.volumetric_fog_ambient_inject = 0.15
+	environment.volumetric_fog_sky_affect = 0.6
 	environment.volumetric_fog_temporal_reprojection_enabled = true
 	environment.volumetric_fog_temporal_reprojection_amount = 0.8
 
 	world_env.environment = environment
 	add_child(world_env)
+
+	# Луна: слабый холодный свет сверху — даёт рельеф снегу, деревьям и кузову.
+	moon_light = DirectionalLight3D.new()
+	moon_light.name = "MoonLight"
+	moon_light.light_color = Color(0.55, 0.68, 1.0)
+	moon_light.light_energy = 0.30
+	moon_light.rotation_degrees = Vector3(-38.0, -32.0, 0.0)
+	moon_light.light_specular = 0.0
+	moon_light.light_volumetric_fog_energy = 0.0
+	moon_light.shadow_enabled = false
+	moon_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(moon_light)
 
 
 func _build_snow() -> void:
@@ -309,6 +321,22 @@ func _build_attract_camera() -> void:
 	_attract_look_pos = route.sample_point_at(15.0, 0.35, 1.16)
 	attract_cam.position = _attract_base_pos
 	attract_cam.look_at(_attract_look_pos, Vector3.UP)
+	# Мягкий холодный свет «луны» для кадра меню (в рейсе выключен, чтобы
+	# единственным источником на дороге оставались фары).
+	menu_key_light = SpotLight3D.new()
+	menu_key_light.name = "MenuKeyLight"
+	add_child(menu_key_light)
+	menu_key_light.position = route.sample_point_at(1.5, -7.0, 5.0)
+	menu_key_light.look_at(route.sample_point_at(15.0, 0.2, 1.4), Vector3.UP)
+	menu_key_light.light_color = Color(0.58, 0.72, 1.0)
+	menu_key_light.light_energy = 8.5
+	menu_key_light.spot_range = 36.0
+	menu_key_light.spot_angle = 30.0
+	menu_key_light.spot_attenuation = 0.9
+	menu_key_light.spot_angle_attenuation = 0.7
+	menu_key_light.light_volumetric_fog_energy = 2.0
+	menu_key_light.light_specular = 0.0
+	menu_key_light.shadow_enabled = false
 
 
 func _build_radio() -> void:
@@ -329,19 +357,6 @@ func _build_ambience() -> void:
 	_wind.add_to_group("pausable_audio")
 	if _wind.stream != null:
 		_wind.play()
-	if not builder.lamps.is_empty():
-		_buzz = AudioStreamPlayer3D.new()
-		_buzz.name = "LampBuzz"
-		_buzz.bus = "SFX"
-		_buzz.stream = AudioLib.sfx("lamp_buzz_loop.wav", true)
-		_buzz.position = (builder.lamps[0]["pos"] as Vector3) + Vector3(0, -0.35, 0)
-		_buzz.volume_db = 0.0
-		_buzz.unit_size = 5.5
-		_buzz.max_distance = 26.0
-		add_child(_buzz)
-		_buzz.add_to_group("pausable_audio")
-		if _buzz.stream != null:
-			_buzz.play()
 
 
 func _on_radio_subtitle(speaker: String, text: String, duration: float) -> void:
@@ -355,6 +370,8 @@ func _on_radio_toast(text: String) -> void:
 # ================================================================ РЕЖИМЫ
 func _enter_menu_mode() -> void:
 	mode = Mode.MENU
+	if menu_key_light != null:
+		menu_key_light.visible = true
 	_reset_van_on_route(RouteProfile.START_S, 0.0)
 	_reset_presence_in_van()
 	van.set_cab_mode(false)
@@ -372,6 +389,8 @@ func begin_run() -> void:
 	if mode != Mode.MENU:
 		return
 	mode = Mode.RUN
+	if menu_key_light != null:
+		menu_key_light.visible = false
 	_reset_run_state()
 	attract_cam.current = false
 	van.set_cab_mode(true)
@@ -524,6 +543,8 @@ func _reset_van_from_stuck() -> void:
 # ================================================================ ПРОЦЕСС
 func _process(delta: float) -> void:
 	_time += delta
+	if menu_key_light != null:
+		menu_key_light.visible = mode == Mode.MENU
 	if mode == Mode.MENU:
 		_update_attract_camera()
 	else:
@@ -536,26 +557,6 @@ func _process(delta: float) -> void:
 		elif mode == Mode.ENDING:
 			radio.set_powered(false)
 	_update_snow()
-	_update_lamps()
-	_update_buzz()
-
-
-func _update_buzz() -> void:
-	## Гудение фонаря следует за ближайшим горящим фонарём (позиционный звук).
-	if _buzz == null or builder == null:
-		return
-	var cam := _active_camera()
-	if cam == null:
-		return
-	var cam_pos := cam.global_position
-	var best_pos := Vector3.ZERO
-	var best_d2 := INF
-	for lm in builder.lamps:
-		var lp: Vector3 = lm["pos"]
-		if lp.distance_squared_to(cam_pos) < best_d2:
-			best_d2 = lp.distance_squared_to(cam_pos)
-			best_pos = lp
-	_buzz.global_position = best_pos + Vector3(0, -0.4, 0)
 
 
 func _update_attract_camera() -> void:
@@ -598,42 +599,6 @@ func _update_snow() -> void:
 		return
 	var fwd := -cam.global_transform.basis.z
 	snow_follow.global_position = cam.global_position + Vector3(0, 2.2, 0) + fwd * 4.0
-
-
-func _update_lamps() -> void:
-	if builder == null:
-		return
-	var cam := _active_camera()
-	if cam == null:
-		return
-	var cam_pos := cam.global_position
-	var max_on := 6
-	var candidates: Array = []
-	for i in builder.lamps.size():
-		var lm: Dictionary = builder.lamps[i]
-		var d2 := cam_pos.distance_squared_to(lm["pos"] as Vector3)
-		if d2 < 100.0 * 100.0:
-			candidates.append([d2, i])
-	candidates.sort_custom(func(a, b): return a[0] < b[0])
-	var on_set := {}
-	for k in mini(max_on, candidates.size()):
-		on_set[int(candidates[k][1])] = float(candidates[k][0])
-	for i in builder.lamps.size():
-		var lm: Dictionary = builder.lamps[i]
-		var light: OmniLight3D = lm["light"]
-		var should := on_set.has(i)
-		light.visible = should
-		if should:
-			var d := sqrt(float(on_set[i]))
-			var fade := clampf(1.0 - (d - 66.0) / 34.0, 0.0, 1.0)
-			var energy: float = float(lm["base_energy"]) * (0.4 + 0.6 * fade)
-			if bool(lm["flicker"]):
-				var t := Time.get_ticks_msec() * 0.001 + float(lm["phase"])
-				var f := 0.74 + 0.2 * sin(t * 37.0) + 0.08 * sin(t * 11.3)
-				if sin(t * 2.7 + float(lm["phase"])) > 0.93:
-					f *= 0.22
-				energy *= clampf(f, 0.1, 1.1)
-			light.light_energy = energy
 
 
 # ================================================================ ОТЛАДКА / СКРИНШОТЫ

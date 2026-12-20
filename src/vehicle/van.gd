@@ -525,17 +525,17 @@ func _build_visuals() -> void:
 		spot.position = Vector3(sx * 0.545, 0.850, -2.44)
 		spot.light_color = Color(1.0, 0.84, 0.60)
 		spot.light_energy = 0.0
-		spot.spot_range = 42.0
-		spot.spot_angle = 30.0
-		spot.spot_attenuation = 0.9
-		spot.spot_angle_attenuation = 1.1
-		spot.light_volumetric_fog_energy = 1.8
+		spot.spot_range = 58.0
+		spot.spot_angle = 34.0
+		spot.spot_attenuation = 0.7
+		spot.spot_angle_attenuation = 0.9
+		spot.light_volumetric_fog_energy = 2.8
 		spot.light_specular = 0.0
-		spot.shadow_enabled = false
+		spot.shadow_enabled = true
 		spot.visible = false
 		root.add_child(spot)
 		_headlights.append(spot)
-		var halo := MeshKit.make_halo(root, Vector3(sx * 0.545, 0.845, -2.41), Color(1.0, 0.80, 0.50, 0.85), 1.15)
+		var halo := MeshKit.make_halo(root, Vector3(sx * 0.545, 0.845, -2.41), Color(1.0, 0.80, 0.50, 0.85), 1.25)
 		halo.visible = false
 		_headlight_halos.append(halo)
 
@@ -543,7 +543,7 @@ func _build_visuals() -> void:
 	_cab_light = OmniLight3D.new()
 	_cab_light.position = Vector3(0.0, 1.50, -0.95)
 	_cab_light.light_color = Color(0.86, 0.88, 0.74)
-	_cab_light.light_energy = 0.62
+	_cab_light.light_energy = 0.48
 	_cab_light.omni_range = 2.9
 	_cab_light.omni_attenuation = 1.45
 	_cab_light.light_volumetric_fog_energy = 0.0
@@ -554,7 +554,7 @@ func _build_visuals() -> void:
 	_cargo_light = OmniLight3D.new()
 	_cargo_light.position = Vector3(0.0, 1.48, 1.10)
 	_cargo_light.light_color = Color(0.90, 0.89, 0.78)
-	_cargo_light.light_energy = 0.46
+	_cargo_light.light_energy = 0.36
 	_cargo_light.omni_range = 2.9
 	_cargo_light.omni_attenuation = 1.45
 	_cargo_light.light_volumetric_fog_energy = 0.0
@@ -814,13 +814,15 @@ func set_lights(mode: int) -> void:
 		var sx := -1.0 if i == 0 else 1.0
 		spot.visible = on
 		if on:
-			var tilt := deg_to_rad(-4.6) if m == 1 else deg_to_rad(-1.8)
-			spot.rotation = Vector3(tilt, sx * 0.055, 0.0)
-			spot.light_energy = 11.0 if m == 1 else 18.0
-			spot.spot_range = 42.0 if m == 1 else 64.0
-			spot.spot_angle = 32.0 if m == 1 else 28.0
-			spot.light_volumetric_fog_energy = 1.5 if m == 1 else 2.3
-			spot.light_color = Color(1.0, 0.84, 0.60) if m == 1 else Color(1.0, 0.90, 0.72)
+			var low := m == 1
+			var tilt := deg_to_rad(-3.2) if low else deg_to_rad(-1.0)
+			spot.rotation = Vector3(tilt, sx * 0.02, 0.0)
+			spot.light_energy = 28.0 if low else 38.0
+			spot.spot_range = 58.0 if low else 82.0
+			spot.spot_angle = 34.0 if low else 30.0
+			spot.spot_attenuation = 0.7 if low else 0.8
+			spot.light_volumetric_fog_energy = 2.8 if low else 3.6
+			spot.light_color = Color(1.0, 0.84, 0.60) if low else Color(1.0, 0.90, 0.72)
 	if _headlight_lens_mat != null:
 		_headlight_lens_mat.set_shader_parameter("energy", 3.4 if on else 0.05)
 	for h in _headlight_halos:
