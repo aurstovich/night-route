@@ -132,9 +132,6 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	var paint_l := Color(0.47, 0.535, 0.225)
 	var paint_d := Color(0.31, 0.36, 0.145)
 	var paint_dd := Color(0.21, 0.245, 0.10)
-	var grey := Color(0.58, 0.585, 0.55)
-	var grey_l := Color(0.66, 0.67, 0.63)
-	var grey_d := Color(0.43, 0.44, 0.41)
 	var rubber := Color(0.052, 0.052, 0.057)
 	var metal := Color(0.105, 0.11, 0.115)
 	var metal_l := Color(0.21, 0.22, 0.22)
@@ -191,11 +188,11 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 			var zb: float = zn[1]
 			var wz: float = zn[2]
 			var is_arch: bool = zn[3]
-			var is_grey: bool = zn[4]
 			var to_door: bool = zn[5]
 			var zt: SurfaceTool = std if to_door else st
-			var base_c := grey if is_grey else paint
-			var bot_c := (grey_d if is_grey else paint_d).lerp(rust, 0.34)
+			# все двери — в цвет кузова (как и остальные панели)
+			var base_c := paint
+			var bot_c := paint_d.lerp(rust, 0.34)
 			var nseg := 8 if is_arch else 1
 			for k in nseg:
 				var q0 := lerpf(za, zb, float(k) / float(nseg))
@@ -213,20 +210,20 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 					Vector3(s, 0.0, 0.0), c_lo, c_lo, base_c, base_c)
 		# --- пояс 0.86..1.24 (полоса двери уходит в полотно на левой стороне)
 		_side_quad(st, xf, s, -1.93, door_z0, 0.86, 1.24, paint_d, paint)
-		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 0.86, 1.24, grey_d, grey)
+		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 0.86, 1.24, paint, paint.lerp(paint_l, 0.35))
 		_side_quad(st, xf, s, door_z1, 1.93, 0.86, 1.24, paint, paint.lerp(paint_l, 0.35))
 		# --- окна: полоса под окнами 1.24..1.275, над окнами 1.80..1.90
 		_side_quad(st, xf, s, -1.93, door_z0, 1.24, 1.275, paint, paint)
-		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 1.24, 1.275, grey_d, grey)
+		_side_quad(std if is_door_side else st, xf, s, door_z0, door_z1, 1.24, 1.275, paint, paint)
 		_side_quad(st, xf, s, door_z1, 1.93, 1.24, 1.275, paint, paint)
 		_side_quad(st, xf, s, -1.93, door_z0, 1.80, 1.90, paint, paint_l)
-		_side_quad(st, xf, s, door_z0, door_z1, 1.80, 1.90, grey, grey_l)   # наддверная балка (неподвижна)
+		_side_quad(st, xf, s, door_z0, door_z1, 1.80, 1.90, paint, paint_l)   # наддверная балка (неподвижна)
 		_side_quad(st, xf, s, door_z1, 1.93, 1.80, 1.90, paint, paint_l)
 		# --- простенки-стойки между окнами (1.275..1.80)
 		_side_quad(st, xf, s, -1.93, door_z0, 1.275, 1.80, paint, paint)
 		var pil_st: SurfaceTool = std if is_door_side else st
-		_side_quad(pil_st, xf, s, door_z0, -1.52, 1.275, 1.80, grey, grey)
-		_side_quad(pil_st, xf, s, -0.58, door_z1, 1.275, 1.80, grey, grey)
+		_side_quad(pil_st, xf, s, door_z0, -1.52, 1.275, 1.80, paint, paint)
+		_side_quad(pil_st, xf, s, -0.58, door_z1, 1.275, 1.80, paint, paint)
 		_side_quad(st, xf, s, door_z1, -0.35, 1.275, 1.80, paint, paint)
 		_side_quad(st, xf, s, 0.43, 0.82, 1.275, 1.80, paint, paint)
 		_side_quad(st, xf, s, 1.68, 1.93, 1.275, 1.80, paint, paint)
@@ -537,7 +534,7 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		var lo := minf(x0, x1)
 		var hi := maxf(x0, x1)
 		_quad(st, Vector3(lo, 0.545, 2.158), Vector3(hi, 0.545, 2.158), Vector3(hi, 1.845, 2.158), Vector3(lo, 1.845, 2.158),
-			Vector3(0, 0, 1), grey.lerp(rust, 0.22), grey.lerp(rust, 0.22), grey_l, grey_l)
+			Vector3(0, 0, 1), paint_d.lerp(rust, 0.22), paint_d.lerp(rust, 0.22), paint.lerp(paint_l, 0.45), paint.lerp(paint_l, 0.45))
 	# щель между дверями
 	_box(st, Vector3(0, 1.195, 2.161), Vector3(0.014, 1.30, 0.012), dark)
 	# окна задних дверей
@@ -548,7 +545,7 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	# ручки, петли, замки
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
-		_box(st, Vector3(s * 0.118, 1.075, 2.170), Vector3(0.020, 0.055, 0.018), grey_d)
+		_box(st, Vector3(s * 0.118, 1.075, 2.170), Vector3(0.020, 0.055, 0.018), paint_d)
 		_box(st, Vector3(s * 0.118, 1.075, 2.180), Vector3(0.075, 0.028, 0.03), metal_l)
 		_box(st, Vector3(s * 0.118, 0.995, 2.174), Vector3(0.028, 0.036, 0.02), chrome)
 		for hy in [0.78, 1.18, 1.58]:
