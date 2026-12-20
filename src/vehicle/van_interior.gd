@@ -377,19 +377,19 @@ static func _build_cargo(st: SurfaceTool) -> void:
 		_wall_z(st, Z_REAR, -1.0, xl, xr, RW_Y1, CEIL_Y, c_lo.lerp(c_hi, 0.5), c_hi)
 		_wall_z(st, Z_REAR, -1.0, xl, wl, RW_Y0, RW_Y1, c_lo.lerp(c_hi, 0.4), c_hi)
 		_wall_z(st, Z_REAR, -1.0, wr, xr, RW_Y0, RW_Y1, c_lo.lerp(c_hi, 0.4), c_hi)
-		# откосы окна задней двери (туннель до наружной обшивки задней двери)
-		var zg := 2.145
-		_q1(st, Vector3(wl, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, zg), Vector3(wl, RW_Y1, zg), Vector3(0.0, -1.0, 0.0), CARGO_D)
-		_q1(st, Vector3(wl, RW_Y0, Z_REAR), Vector3(wr, RW_Y0, Z_REAR), Vector3(wr, RW_Y0, zg), Vector3(wl, RW_Y0, zg), Vector3(0.0, 1.0, 0.0), CARGO_D)
-		_q1(st, Vector3(wl, RW_Y0, Z_REAR), Vector3(wl, RW_Y1, Z_REAR), Vector3(wl, RW_Y1, zg), Vector3(wl, RW_Y0, zg), Vector3(1.0, 0.0, 0.0), CARGO_D)
-		_q1(st, Vector3(wr, RW_Y0, Z_REAR), Vector3(wr, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, zg), Vector3(wr, RW_Y0, zg), Vector3(-1.0, 0.0, 0.0), CARGO_D)
-		# резиновая рамка окна задней двери (туннель на всю толщину двери, до z=2.144)
-		var fz := 2.076
-		var fd := 0.137
-		_box(st, Vector3((wl + wr) * 0.5, RW_Y1 + 0.0175, fz), Vector3(wr - wl + 0.07, 0.035, fd), RUBBER)
-		_box(st, Vector3((wl + wr) * 0.5, RW_Y0 - 0.0175, fz), Vector3(wr - wl + 0.07, 0.035, fd), RUBBER)
-		_box(st, Vector3(wl - 0.0175, (RW_Y0 + RW_Y1) * 0.5, fz), Vector3(0.035, RW_Y1 - RW_Y0 - 0.07, fd), RUBBER)
-		_box(st, Vector3(wr + 0.0175, (RW_Y0 + RW_Y1) * 0.5, fz), Vector3(0.035, RW_Y1 - RW_Y0 - 0.07, fd), RUBBER)
+		# резиновая рамка-туннель окна задней двери: на всю толщину двери и до стекла
+		# (z=2.1635, обшивка z=2.158, стекло z=2.163), снаружи — в пределах наружной
+		# резиновой рамки (перекрывает проём на 2,6 см), а внутрь проёма рамка заходит
+		# на 2 мм: так она перекрывает и внутренние грани наружной рамки (z 2.159..2.1635),
+		# и не мерцает с ними; боковые бруски во всю высоту — без угловых щелей.
+		var ft := 0.025
+		var lip := 0.002
+		var fz := 2.0855
+		var fd := 0.156
+		_box(st, Vector3((wl + wr) * 0.5, RW_Y1 - lip + ft * 0.5, fz), Vector3(wr - wl + ft * 2.0, ft, fd), RUBBER)
+		_box(st, Vector3((wl + wr) * 0.5, RW_Y0 + lip - ft * 0.5, fz), Vector3(wr - wl + ft * 2.0, ft, fd), RUBBER)
+		_box(st, Vector3(wl + lip - ft * 0.5, (RW_Y0 + RW_Y1) * 0.5, fz), Vector3(ft, RW_Y1 - RW_Y0 + lip * 2.0, fd), RUBBER)
+		_box(st, Vector3(wr - lip + ft * 0.5, (RW_Y0 + RW_Y1) * 0.5, fz), Vector3(ft, RW_Y1 - RW_Y0 + lip * 2.0, fd), RUBBER)
 		# рёбра на полотнах под окнами
 		for xc in [s * 0.30, s * 0.52, s * 0.76]:
 			_vrib_z(st, Z_REAR, -1.0, xc, 0.86, RW_Y0 - 0.06, CARGO, CARGO_L)
