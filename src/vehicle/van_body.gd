@@ -179,7 +179,7 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 			# арка переднего колеса остаётся на кузове
 			lower_zones = [
 				[-1.93, door_z0, -999.0, false, false, false],
-				[door_z0, FRONT_Z - ARCH_R, -999.0, false, true, true],
+				[door_z0, FRONT_Z - ARCH_R, -999.0, false, false, true],
 				[FRONT_Z - ARCH_R, FRONT_Z + ARCH_R, FRONT_Z, true, true, false],
 				[FRONT_Z + ARCH_R, door_z1, -999.0, false, true, true],
 				[door_z1, REAR_Z - ARCH_R, -999.0, false, false, false],
@@ -320,8 +320,11 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		MeshKit.box(root, Vector3(0.066, 0.19, 0.125), Vector3(s * 1.130, 1.545, -1.845), mblack)
 		MeshKit.quad(root, Vector2(0.056, 0.168), Vector3(s * 1.130, 1.545, -1.781), MatLib.unlit_color(Color(0.25, 0.32, 0.40), 0.28))
 
-	# порог водительской двери (неподвижный: закрывает щель под полом при открытой двери)
-	_box(st, Vector3(-0.9125, 0.6025, (door_z0 + door_z1) * 0.5), Vector3(0.105, 0.295, door_z1 - door_z0), paint_dd.lerp(rust, 0.16))
+	# порог водительской двери (неподвижный, утоплен на 1 см внутрь): только под нижними
+	# полосами полотна — задней (за аркой) и передней (перед аркой); арку колеса не перекрывает
+	var sill_mat := paint_dd.lerp(rust, 0.16)
+	_box(st, Vector3(-0.9025, 0.6025, (FRONT_Z + ARCH_R + door_z1) * 0.5), Vector3(0.105, 0.295, door_z1 - (FRONT_Z + ARCH_R)), sill_mat)
+	_box(st, Vector3(-0.9025, 0.6025, (door_z0 + FRONT_Z - ARCH_R) * 0.5), Vector3(0.105, 0.295, (FRONT_Z - ARCH_R) - door_z0), sill_mat)
 
 	# крышка бензобака (слева)
 	var cap_mat := Models.c(Color(0.30, 0.33, 0.24))
