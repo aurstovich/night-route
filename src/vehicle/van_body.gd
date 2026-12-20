@@ -418,10 +418,8 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		var s: float = float(sx)
 		_quad1(st, Vector3(s * 0.79, 1.13, -2.004), Vector3(s * 0.86, 1.13, -2.004), Vector3(s * 0.86, 1.845, -2.004), Vector3(s * 0.79, 1.835, -2.004),
 			Vector3(0, 0, -1), paint)
-	# --- лобовое стекло: тёмная подложка снаружи + прозрачное стекло
-	var glass_dark := Models.c(Color(0.028, 0.04, 0.055), {"emission": Color(0.04, 0.055, 0.075), "emission_energy": 0.16})
-	var glass := MatLib.glass(Color(0.28, 0.36, 0.48, 0.10), 0.35)
-	MeshKit.quad(root, Vector2(1.56, 0.70), Vector3(0, 1.478, -1.984), glass_dark, Vector3(0, PI, 0))
+	# --- лобовое стекло: прозрачное, без тонировки (салон виден и снаружи, и изнутри)
+	var glass := MatLib.glass(Color(0.32, 0.40, 0.50, 0.06), 0.26)
 	MeshKit.quad(root, Vector2(1.56, 0.70), Vector3(0, 1.478, -1.997), glass, Vector3(0, PI, 0))
 	# резиновый уплотнитель лобового
 	_box(st, Vector3(0, 1.848, -2.008), Vector3(1.645, 0.040, 0.016), rubber)
@@ -525,24 +523,53 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 		_box(st, Vector3(float(sx) * 0.972, 1.902, 0.0), Vector3(0.020, 0.022, 3.86), paint_d)
 
 	# ============================================================ КОРМА (распашные двери)
-	# фон задней стенки (в цвет кузова) с ржавым низом
-	_quad(st, Vector3(-0.862, BOT, 2.148), Vector3(0.862, BOT, 2.148), Vector3(0.862, 1.88, 2.148), Vector3(-0.862, 1.88, 2.148),
-		Vector3(0, 0, 1), paint_d.lerp(rust, 0.30), paint_d.lerp(rust, 0.30), paint, paint)
-	# серые полотна дверей
+	# Проёмы под окна задних дверей настоящие (в стенке и полотнах вырезаны дыры,
+	# стекло прозрачное) — через них виден грузовой отсек.
+	var rw_x0 := 0.15
+	var rw_x1 := 0.65
+	var rw_y0 := 1.32
+	var rw_y1 := 1.68
+	# фон задней стенки (в цвет кузова) с ржавым низом — вокруг окон
+	var bg_bot := paint_d.lerp(rust, 0.30)
+	for seg in [[-0.862, -rw_x1], [-rw_x0, rw_x0], [rw_x1, 0.862]]:
+		var sx0: float = seg[0]
+		var sx1: float = seg[1]
+		_quad(st, Vector3(sx0, BOT, 2.148), Vector3(sx1, BOT, 2.148), Vector3(sx1, 1.88, 2.148), Vector3(sx0, 1.88, 2.148),
+			Vector3(0, 0, 1), bg_bot, bg_bot, paint, paint)
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
-		var x0 := s * 0.014
-		var x1 := s * 0.836
-		var lo := minf(x0, x1)
-		var hi := maxf(x0, x1)
-		_quad(st, Vector3(lo, 0.545, 2.158), Vector3(hi, 0.545, 2.158), Vector3(hi, 1.845, 2.158), Vector3(lo, 1.845, 2.158),
-			Vector3(0, 0, 1), paint_d.lerp(rust, 0.22), paint_d.lerp(rust, 0.22), paint.lerp(paint_l, 0.45), paint.lerp(paint_l, 0.45))
+		var wl := minf(s * rw_x0, s * rw_x1)
+		var wr := maxf(s * rw_x0, s * rw_x1)
+		_quad(st, Vector3(wl, BOT, 2.148), Vector3(wr, BOT, 2.148), Vector3(wr, rw_y0, 2.148), Vector3(wl, rw_y0, 2.148),
+			Vector3(0, 0, 1), bg_bot, bg_bot, bg_bot.lerp(paint, 0.5), bg_bot.lerp(paint, 0.5))
+		_quad(st, Vector3(wl, rw_y1, 2.148), Vector3(wr, rw_y1, 2.148), Vector3(wr, 1.88, 2.148), Vector3(wl, 1.88, 2.148),
+			Vector3(0, 0, 1), paint, paint, paint, paint)
+	# полотна дверей в цвет кузова — с проёмами под окна
+	for sx in [-1.0, 1.0]:
+		var s: float = float(sx)
+		var lo := minf(s * 0.014, s * 0.836)
+		var hi := maxf(s * 0.014, s * 0.836)
+		var wl2 := minf(s * rw_x0, s * rw_x1)
+		var wr2 := maxf(s * rw_x0, s * rw_x1)
+		var c_bot := paint_d.lerp(rust, 0.22)
+		var c_top := paint.lerp(paint_l, 0.45)
+		var c_w0 := c_bot.lerp(c_top, (rw_y0 - 0.545) / 1.30)
+		var c_w1 := c_bot.lerp(c_top, (rw_y1 - 0.545) / 1.30)
+		_quad(st, Vector3(lo, 0.545, 2.158), Vector3(hi, 0.545, 2.158), Vector3(hi, rw_y0, 2.158), Vector3(lo, rw_y0, 2.158),
+			Vector3(0, 0, 1), c_bot, c_bot, c_w0, c_w0)
+		_quad(st, Vector3(lo, rw_y1, 2.158), Vector3(hi, rw_y1, 2.158), Vector3(hi, 1.845, 2.158), Vector3(lo, 1.845, 2.158),
+			Vector3(0, 0, 1), c_w1, c_w1, c_top, c_top)
+		_quad(st, Vector3(lo, rw_y0, 2.158), Vector3(wl2, rw_y0, 2.158), Vector3(wl2, rw_y1, 2.158), Vector3(lo, rw_y1, 2.158),
+			Vector3(0, 0, 1), c_w0, c_w0, c_w1, c_w1)
+		_quad(st, Vector3(wr2, rw_y0, 2.158), Vector3(hi, rw_y0, 2.158), Vector3(hi, rw_y1, 2.158), Vector3(wr2, rw_y1, 2.158),
+			Vector3(0, 0, 1), c_w0, c_w0, c_w1, c_w1)
 	# щель между дверями
 	_box(st, Vector3(0, 1.195, 2.161), Vector3(0.014, 1.30, 0.012), dark)
-	# окна задних дверей
+	# окна задних дверей: прозрачные ночные стёкла в резиновых рамках (без тонировки)
+	var glass_back := MatLib.glass(Color(0.26, 0.34, 0.46, 0.12), 0.30)
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
-		MeshKit.quad(root, Vector2(0.50, 0.36), Vector3(s * 0.40, 1.50, 2.163), glass_dark)
+		MeshKit.quad(root, Vector2(0.50, 0.36), Vector3(s * 0.40, 1.50, 2.163), glass_back)
 		_win_frame_back(st, s * 0.40, 2.166, 0.50, 1.32, 1.68, rubber)
 	# ручки, петли, замки
 	for sx in [-1.0, 1.0]:
@@ -621,7 +648,7 @@ static func build(root: Node3D, lens_mat: ShaderMaterial) -> Dictionary:
 	MeshKit.box(root, Vector3(0.080, 0.022, 2.80), Vector3(-0.43, 2.086, 0.06), snow_mat)
 	MeshKit.box(root, Vector3(0.080, 0.022, 2.80), Vector3(0.43, 2.086, 0.06), snow_mat)
 	# козырёк-снег над лобовым вдоль водостока
-	MeshKit.box(root, Vector3(1.52, 0.028, 0.085), Vector3(0, 1.985, -1.945), snow_mat)
+	MeshKit.box(root, Vector3(1.12, 0.028, 0.085), Vector3(0, 1.978, -1.945), snow_mat)
 	return {"tail_mat": tail_mat, "driver_door": door_pivot, "driver_door_holder": door_holder}
 
 

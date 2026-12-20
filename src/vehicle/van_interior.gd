@@ -75,14 +75,11 @@ static func build(root: Node3D, door_holder: Node3D) -> void:
 	var floor_tex := Models.m("floor_rubber.png", {"vertex_color": false})
 	MeshKit.box(root, Vector3(1.80, 0.05, 2.39), Vector3(0.0, 0.74, -0.735), floor_tex)
 	MeshKit.box(root, Vector3(1.80, 0.05, 1.51), Vector3(0.0, 0.74, 1.265), floor_tex)
-	# стёкла перегородки (раздвижное окно: две створки) и окна задних дверей (тёмные)
+	# стёкла перегородки (раздвижное окно: две створки); окна задних дверей прозрачные
+	# (стёкла и проёмы — в van_body.gd, здесь только резиновые туннели-рамки)
 	var glass_part := MatLib.glass(Color(0.30, 0.38, 0.48, 0.09), 0.22)
 	MeshKit.quad(root, Vector2(0.357, PW_Y1 - PW_Y0), Vector3((PW_X0 + 0.057) * 0.5, (PW_Y0 + PW_Y1) * 0.5, 0.478), glass_part)
 	MeshKit.quad(root, Vector2(0.357, PW_Y1 - PW_Y0), Vector3((0.083 + PW_X1) * 0.5, (PW_Y0 + PW_Y1) * 0.5, 0.496), glass_part)
-	var glass_dark := Models.c(Color(0.028, 0.04, 0.055), {"emission": Color(0.04, 0.055, 0.075), "emission_energy": 0.16})
-	for sx in [-1.0, 1.0]:
-		var s: float = float(sx)
-		MeshKit.quad(root, Vector2(RW_X1 - RW_X0, RW_Y1 - RW_Y0), Vector3(s * (RW_X0 + RW_X1) * 0.5, (RW_Y0 + RW_Y1) * 0.5, 2.075), glass_dark, Vector3(0.0, PI, 0.0))
 	# меши
 	var mi := MeshInstance3D.new()
 	mi.name = "InteriorShell"
@@ -247,12 +244,14 @@ static func _build_sides(st: SurfaceTool) -> void:
 		for wr in [[WIN1_Z0, WIN1_Z1], [WIN2_Z0, WIN2_Z1]]:
 			var za: float = wr[0]
 			var zb: float = wr[1]
-			var xc: float = s * 0.928
+			# наружная грань рамки утоплена на 5 мм внутрь от обшивки борта (x=0.965),
+			# чтобы не было мерцания (z-fighting) с ней
+			var xc: float = s * 0.9255
 			var zc2: float = (za + zb) * 0.5
-			_box(st, Vector3(xc, WIN_Y1 + 0.0175, zc2), Vector3(0.074, 0.035, zb - za + 0.07), RUBBER)
-			_box(st, Vector3(xc, WIN_Y0 - 0.0175, zc2), Vector3(0.074, 0.035, zb - za + 0.07), RUBBER)
-			_box(st, Vector3(xc, (WIN_Y0 + WIN_Y1) * 0.5, za - 0.0175), Vector3(0.074, WIN_Y1 - WIN_Y0 - 0.07, 0.035), RUBBER)
-			_box(st, Vector3(xc, (WIN_Y0 + WIN_Y1) * 0.5, zb + 0.0175), Vector3(0.074, WIN_Y1 - WIN_Y0 - 0.07, 0.035), RUBBER)
+			_box(st, Vector3(xc, WIN_Y1 + 0.0175, zc2), Vector3(0.069, 0.035, zb - za + 0.07), RUBBER)
+			_box(st, Vector3(xc, WIN_Y0 - 0.0175, zc2), Vector3(0.069, 0.035, zb - za + 0.07), RUBBER)
+			_box(st, Vector3(xc, (WIN_Y0 + WIN_Y1) * 0.5, za - 0.0175), Vector3(0.069, WIN_Y1 - WIN_Y0 - 0.07, 0.035), RUBBER)
+			_box(st, Vector3(xc, (WIN_Y0 + WIN_Y1) * 0.5, zb + 0.0175), Vector3(0.069, WIN_Y1 - WIN_Y0 - 0.07, 0.035), RUBBER)
 	# --- откосы дверного проёма (левая сторона): верх балки и задняя стойка
 	_q1(st, Vector3(-0.966, WIN_Y1, DOOR_Z0), Vector3(-0.898, WIN_Y1, DOOR_Z0), Vector3(-0.898, WIN_Y1, DOOR_Z1), Vector3(-0.966, WIN_Y1, DOOR_Z1),
 		Vector3(0.0, -1.0, 0.0), PAINT_D)
@@ -378,15 +377,15 @@ static func _build_cargo(st: SurfaceTool) -> void:
 		_wall_z(st, Z_REAR, -1.0, xl, xr, RW_Y1, CEIL_Y, c_lo.lerp(c_hi, 0.5), c_hi)
 		_wall_z(st, Z_REAR, -1.0, xl, wl, RW_Y0, RW_Y1, c_lo.lerp(c_hi, 0.4), c_hi)
 		_wall_z(st, Z_REAR, -1.0, wr, xr, RW_Y0, RW_Y1, c_lo.lerp(c_hi, 0.4), c_hi)
-		# откосы окна задней двери
-		var zg := 2.09
+		# откосы окна задней двери (туннель до наружной обшивки задней двери)
+		var zg := 2.145
 		_q1(st, Vector3(wl, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, zg), Vector3(wl, RW_Y1, zg), Vector3(0.0, -1.0, 0.0), CARGO_D)
 		_q1(st, Vector3(wl, RW_Y0, Z_REAR), Vector3(wr, RW_Y0, Z_REAR), Vector3(wr, RW_Y0, zg), Vector3(wl, RW_Y0, zg), Vector3(0.0, 1.0, 0.0), CARGO_D)
 		_q1(st, Vector3(wl, RW_Y0, Z_REAR), Vector3(wl, RW_Y1, Z_REAR), Vector3(wl, RW_Y1, zg), Vector3(wl, RW_Y0, zg), Vector3(1.0, 0.0, 0.0), CARGO_D)
 		_q1(st, Vector3(wr, RW_Y0, Z_REAR), Vector3(wr, RW_Y1, Z_REAR), Vector3(wr, RW_Y1, zg), Vector3(wr, RW_Y0, zg), Vector3(-1.0, 0.0, 0.0), CARGO_D)
-		# резиновая рамка окна задней двери
-		var fz := 2.045
-		var fd := 0.075
+		# резиновая рамка окна задней двери (туннель на всю толщину двери, до z=2.144)
+		var fz := 2.076
+		var fd := 0.137
 		_box(st, Vector3((wl + wr) * 0.5, RW_Y1 + 0.0175, fz), Vector3(wr - wl + 0.07, 0.035, fd), RUBBER)
 		_box(st, Vector3((wl + wr) * 0.5, RW_Y0 - 0.0175, fz), Vector3(wr - wl + 0.07, 0.035, fd), RUBBER)
 		_box(st, Vector3(wl - 0.0175, (RW_Y0 + RW_Y1) * 0.5, fz), Vector3(0.035, RW_Y1 - RW_Y0 - 0.07, fd), RUBBER)
@@ -408,9 +407,9 @@ static func _build_front(st: SurfaceTool) -> void:
 	## лобового и солнцезащитные козырьки.
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
-		_box(st, Vector3(s * 0.91, 1.306, -1.9225), Vector3(0.11, 1.082, 0.125), PAINT)     # стойка x 0.855..0.965, z -1.985..-1.86
+		_build_apillar(st, s)
 		_box(st, Vector3(s * 0.83, 1.48, -1.972), Vector3(0.030, 0.74, 0.030), RUBBER)        # боковой уплотнитель лобового
-	_box(st, Vector3(0.0, 1.8845, -1.925), Vector3(1.80, 0.075, 0.11), PAINT)                # надлобовая балка
+	_box(st, Vector3(0.0, 1.8735, -1.93), Vector3(1.72, 0.053, 0.11), PAINT)                 # надлобовая балка (внутри кузова)
 	_box(st, Vector3(0.0, 1.838, -1.966), Vector3(1.70, 0.036, 0.05), RUBBER)                # верхний уплотнитель лобового
 	# солнцезащитные козырьки (подняты к потолку)
 	var visor_col := VISOR
@@ -420,6 +419,38 @@ static func _build_front(st: SurfaceTool) -> void:
 		_box(st, Vector3(s * 0.40, 1.836, -1.862), Vector3(0.36, 0.014, 0.014), METAL_L)
 		_box(st, Vector3(s * 0.40, 1.832, -1.884), Vector3(0.030, 0.030, 0.030), METAL)
 		_boxg(st, Vector3(s * 0.395, 1.826, -1.812), Vector3(0.34, 0.018, 0.115), visor_d, visor_col)
+
+
+static func _build_apillar(st: SurfaceTool, s: float) -> void:
+	## Внутренняя облицовка переднего угла кабины. Наружная грань повторяет скругление
+	## кузова (x 0.912 при z=-1.985 → 0.962 при z=-1.93) и не выходит за обшивку,
+	## поэтому снаружи не видна; внутренняя грань x=0.855, торец проёма z=-1.86.
+	var x_in := s * 0.855
+	var x_fr := s * 0.912
+	var x_out := s * 0.962
+	var y0 := FLOOR_Y
+	var y1 := CEIL_Y
+	var z_fr := -1.985
+	var z_mid := -1.93
+	var z_bk := DOOR_Z0
+	var c_lo := PAINT_D
+	var c_hi := PAINT
+	var c_mid := c_lo.lerp(c_hi, 0.5)
+	# внутренняя грань (лицом в салон)
+	_quad(st, Vector3(x_in, y0, z_fr), Vector3(x_in, y0, z_bk), Vector3(x_in, y1, z_bk), Vector3(x_in, y1, z_fr),
+		Vector3(-s, 0.0, 0.0), c_lo, c_lo.lerp(c_hi, 0.4), c_hi, c_lo.lerp(c_hi, 0.7))
+	# наружная грань (повторяет скругление кузова, скрыта обшивкой)
+	_q1(st, Vector3(x_fr, y0, z_fr), Vector3(x_out, y0, z_mid), Vector3(x_out, y1, z_mid), Vector3(x_fr, y1, z_fr), Vector3(s, 0.0, 0.0), c_mid)
+	_q1(st, Vector3(x_out, y0, z_mid), Vector3(x_out, y0, z_bk), Vector3(x_out, y1, z_bk), Vector3(x_out, y1, z_mid), Vector3(s, 0.0, 0.0), c_mid)
+	# торец проёма двери (z = -1.86, лицом в проём) и передняя грань у лобового
+	_q1(st, Vector3(x_in, y0, z_bk), Vector3(x_out, y0, z_bk), Vector3(x_out, y1, z_bk), Vector3(x_in, y1, z_bk), Vector3(0.0, 0.0, 1.0), c_hi)
+	_q1(st, Vector3(x_in, y0, z_fr), Vector3(x_fr, y0, z_fr), Vector3(x_fr, y1, z_fr), Vector3(x_in, y1, z_fr), Vector3(0.0, 0.0, -1.0), c_lo.lerp(c_hi, 0.4))
+	# верх и низ (двумя квадами по излому наружной грани)
+	for ye in [[y1, 1.0], [y0, -1.0]]:
+		var yv: float = ye[0]
+		var ny: float = ye[1]
+		_q1(st, Vector3(x_in, yv, z_fr), Vector3(x_in, yv, z_bk), Vector3(x_fr, yv, z_bk), Vector3(x_fr, yv, z_fr), Vector3(0.0, ny, 0.0), c_lo.lerp(c_hi, 0.6))
+		_q1(st, Vector3(x_fr, yv, z_fr), Vector3(x_fr, yv, z_bk), Vector3(x_out, yv, z_bk), Vector3(x_out, yv, z_mid), Vector3(0.0, ny, 0.0), c_lo.lerp(c_hi, 0.6))
 
 
 # ================================================================ пороги и коврики
@@ -477,10 +508,10 @@ static func _build_door_trim(st: SurfaceTool, s: float) -> void:
 	_box(st, Vector3(s * 0.885, 1.272, -0.612), Vector3(0.016, 0.028, 0.016), RUBBER)
 	_box(st, Vector3(s * 0.885, 1.290, -0.612), Vector3(0.020, 0.010, 0.020), METAL_L)
 	# --- откосы окна двери (внутренняя облицовка рамки двери)
-	var xw := s * 0.912
-	_box(st, Vector3(xw, 1.262, zc), Vector3(0.104, 0.046, z1 - z0), PAINT)              # подоконник
-	_box(st, Vector3(xw, 1.5425, -1.69), Vector3(0.104, 0.515, 0.34), PAINT)            # передняя стойка окна
-	_box(st, Vector3(xw, 1.5425, -0.56), Vector3(0.104, 0.515, 0.04), PAINT)            # задняя стойка окна
+	var xw := s * 0.909
+	_box(st, Vector3(xw, 1.262, zc), Vector3(0.098, 0.046, z1 - z0), PAINT)              # подоконник (наружная грань 0.958, утоплена от обшивки)
+	_box(st, Vector3(xw, 1.5425, -1.69), Vector3(0.098, 0.515, 0.34), PAINT)            # передняя стойка окна
+	_box(st, Vector3(xw, 1.5425, -0.56), Vector3(0.098, 0.515, 0.04), PAINT)            # задняя стойка окна
 	_box(st, Vector3(s * 0.878, 1.292, -1.05), Vector3(0.022, 0.014, 0.94), RUBBER)      # уплотнитель стекла
 	# форточка: вертикальная перемычка с основанием и защёлкой
 	_box(st, Vector3(s * 0.888, 1.54, -1.385), Vector3(0.028, 0.505, 0.028), RUBBER)
