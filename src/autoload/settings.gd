@@ -113,6 +113,8 @@ func _register_input() -> void:
 	_add_action("steer_right", [KEY_D, KEY_RIGHT])
 	_add_action("handbrake", [KEY_SPACE])
 	_add_action("clutch", [KEY_SHIFT])
+	_add_action("crouch", [KEY_CTRL])
+	_add_action("jump", [KEY_SPACE])
 	_add_action("gear_1", [KEY_1])
 	_add_action("gear_2", [KEY_2])
 	_add_action("gear_3", [KEY_3])

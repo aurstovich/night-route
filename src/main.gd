@@ -823,7 +823,7 @@ func _run_foottest() -> void:
 	##  - C при остановленном фургоне запускает анимированный выход (дверь открывается,
 	##    камера едет из-за руля через проём двери наружу, дверь закрывается);
 	##  - фургон остаётся на стояночном тормозе с нейтралью, водитель в кабине скрыт;
-	##  - на ногах: ходьба WASD, сквозь фургон не пройти, E у двери сажает обратно;
+	##  - на ногах: ходьба WASD, присед (Ctrl) и прыжок (Пробел), сквозь фургон не пройти, E у двери сажает обратно;
 	##  - посадка тоже анимирована (камера через проём на место водителя), после неё
 	##    возвращаются кабина, органы управления и водитель; на ходу выйти нельзя.
 	main_menu.visible = false
@@ -913,6 +913,39 @@ func _run_foottest() -> void:
 	Input.action_release("accel")
 	await _frames(15)
 	print("[FOOT] back_to_door near=%s prompt='%s' frames=%d" % [str(world._near_driver_door()), world._compute_prompt(), guard])
+	ok = ok and world._near_driver_door() and world._compute_prompt() == "[E]  Сесть за руль"
+	# присед (Ctrl): камера плавно опускается, шаг в приседе медленнее; отпустили — встаём
+	var eye_stand: float = world.foot_cam.global_position.y - world._foot_pos.y
+	Input.action_press("crouch", 1.0)
+	await _frames(24)
+	var eye_crouch: float = world.foot_cam.global_position.y - world._foot_pos.y
+	var crouch_ok: bool = absf(eye_crouch - World.FOOT_CROUCH_EYE) < 0.06 and eye_stand - eye_crouch > 0.45
+	var p_before: Vector3 = world._foot_pos
+	Input.action_press("accel", 1.0)
+	await _frames(30)
+	Input.action_release("accel")
+	await _frames(6)
+	var crouch_step: float = world._foot_pos.distance_to(p_before)
+	Input.action_release("crouch")
+	await _frames(24)
+	var eye_back: float = world.foot_cam.global_position.y - world._foot_pos.y
+	print("[FOOT] crouch eye_stand=%.2f eye_crouch=%.2f eye_back=%.2f step=%.2f near=%s" % [eye_stand, eye_crouch, eye_back, crouch_step, str(world._near_driver_door())])
+	ok = ok and crouch_ok and absf(eye_back - World.FOOT_EYE) < 0.06 and crouch_step > 0.2 and crouch_step < 0.62
+	# прыжок (Пробел): камера взлетает и приземляется обратно, персонаж остаётся у двери
+	var apex := 0.0
+	var jump_started := false
+	await _tap_action("jump")
+	for k in 90:
+		await _frames(1)
+		if world._foot_airborne:
+			jump_started = true
+		apex = maxf(apex, world._foot_jump_y)
+		if jump_started and not world._foot_airborne:
+			break
+	await _frames(30)
+	var eye_after: float = world.foot_cam.global_position.y - world._foot_pos.y
+	print("[FOOT] jump started=%s apex=%.2f airborne=%s jump_y=%.3f eye_after=%.2f near=%s" % [str(jump_started), apex, str(world._foot_airborne), world._foot_jump_y, eye_after, str(world._near_driver_door())])
+	ok = ok and jump_started and apex > 0.5 and not world._foot_airborne and world._foot_jump_y < 0.001 and absf(eye_after - World.FOOT_EYE) < 0.06
 	ok = ok and world._near_driver_door() and world._compute_prompt() == "[E]  Сесть за руль"
 	# посадка: E → анимация → снова за рулём
 	var stand_eye: Vector3 = world.foot_cam.global_position

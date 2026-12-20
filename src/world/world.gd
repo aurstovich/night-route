@@ -24,6 +24,11 @@ const EXIT_DUR := 1.75
 const ENTER_DUR := 1.42
 const FOOT_WALK_SPEED := 1.85
 const FOOT_RUN_SPEED := 3.3
+const FOOT_CROUCH_EYE := 1.06                  # высота глаз в приседе (Ctrl)
+const FOOT_CROUCH_SPEED := 1.05                # скорость шага в приседе, м/с
+const FOOT_CROUCH_TIME := 0.16                 # время плавного приседания/вставания, с
+const FOOT_JUMP_V := 4.7                       # начальная скорость прыжка вверх (Пробел), м/с
+const FOOT_JUMP_G := 15.0                      # ускорение свободного падения в прыжке, м/с²
 
 const TEXT_DISP_INTRO := "Двенадцатый, приём! Наконец-то! Ящики в фургоне — довезёшь до магазина в Нижних Соснах, и смена закрыта. До полуночи успей, понял? Ни пуха!"
 const TEXT_DISP_ROAD := "Двенадцатый, как слышно? Дорога старая: фонари через один горят, снег метёт. Ты не гони, ладно? Мне тебя потом по частям собирать неохота."
@@ -114,6 +119,11 @@ var _foot_pitch := 0.0
 var _foot_s := 0.0
 var _foot_bob_t := 0.0
 var _foot_step_acc := 0.0
+var _foot_crouch := 0.0             # 0 — стоим, 1 — присели (сглажено)
+var _foot_jump_y := 0.0             # высота над землёй в прыжке
+var _foot_jump_vy := 0.0            # вертикальная скорость в прыжке
+var _foot_airborne := false
+var _foot_land_dip := 0.0           # просадка камеры при приземлении (затухает)
 var _trans_t := 0.0
 var _trans_a := Vector3.ZERO       # старт перехода (глаза)
 var _trans_b := Vector3.ZERO       # проём водительской двери
@@ -481,6 +491,9 @@ func handle_action_input(event: InputEvent) -> bool:
 		if event.is_action_pressed("interact"):
 			if _near_driver_door():
 				_start_enter_van()
+			return true
+		if event.is_action_pressed("jump"):
+			_foot_try_jump()
 			return true
 		return false
 	if event.is_action_pressed("exit_vehicle"):
@@ -959,11 +972,21 @@ func _update_lamps() -> void:
 
 
 # ================================================================ ВЫХОД ИЗ МАШИНЫ / ПЕШКОМ
-func _reset_presence_in_van() -> void:
-	presence = Presence.IN_VAN
+func _reset_foot_motion() -> void:
+	## Сброс пешего состояния: скорость, шаги, присед, прыжок.
 	_foot_vel = Vector3.ZERO
 	_foot_bob_t = 0.0
 	_foot_step_acc = 0.0
+	_foot_crouch = 0.0
+	_foot_jump_y = 0.0
+	_foot_jump_vy = 0.0
+	_foot_airborne = false
+	_foot_land_dip = 0.0
+
+
+func _reset_presence_in_van() -> void:
+	presence = Presence.IN_VAN
+	_reset_foot_motion()
 	_trans_t = 0.0
 	_trans_step = 0
 	_trans_door_done = false
@@ -1007,9 +1030,7 @@ func _start_exit_van() -> void:
 	var gp := _ground_point(s, lat)
 	_foot_pos = gp
 	_foot_s = s
-	_foot_vel = Vector3.ZERO
-	_foot_bob_t = 0.0
-	_foot_step_acc = 0.0
+	_reset_foot_motion()
 	var yaw0: float = van.global_transform.basis.get_euler().y
 	_foot_yaw = yaw0
 	_foot_pitch = 0.0
@@ -1043,11 +1064,12 @@ func _start_enter_van() -> void:
 	_trans_t = 0.0
 	_trans_step = 0
 	_trans_door_done = false
-	_foot_vel = Vector3.ZERO
 	van.set_driver_door(true)
 	var yaw0: float = van.global_transform.basis.get_euler().y
 	_trans_yaw_end = yaw0
-	_trans_a = _foot_pos + Vector3(0.0, FOOT_EYE, 0.0)
+	# старт посадки — с текущей высоты глаз (в приседе или в прыжке), затем сбрасываем
+	_trans_a = _foot_pos + Vector3(0.0, _foot_eye_height() + _foot_jump_y - _foot_land_dip, 0.0)
+	_reset_foot_motion()
 	_trans_b = van.to_global(DOOR_APERTURE_LOCAL)
 	_trans_c = van.to_global(Van.CAM_EYE)
 	_trans_qs = Basis.from_euler(Vector3(_foot_pitch, _foot_yaw, 0.0)).get_rotation_quaternion()
@@ -1093,9 +1115,7 @@ func _update_transition(delta: float, is_exit: bool) -> void:
 			presence = Presence.ON_FOOT
 			_foot_yaw = _trans_yaw_end
 			_foot_pitch = 0.0
-			_foot_vel = Vector3.ZERO
-			_foot_bob_t = 0.0
-			_foot_step_acc = 0.0
+			_reset_foot_motion()
 			_update_foot_cam(0.0)
 			foot_hint_requested.emit(8.0)
 		else:
@@ -1132,26 +1152,57 @@ func _ground_rise(s: float, lateral: float) -> float:
 	return lerpf(0.0, y, k)
 
 
+func _foot_eye_height() -> float:
+	## Текущая высота глаз над землёй: плавно опускается в приседе.
+	return lerpf(FOOT_EYE, FOOT_CROUCH_EYE, _foot_crouch)
+
+
+func _foot_try_jump() -> void:
+	## Прыжок с места или с хода (Пробел на ногах); в воздухе не срабатывает.
+	if presence != Presence.ON_FOOT or _foot_airborne:
+		return
+	_foot_airborne = true
+	_foot_jump_vy = FOOT_JUMP_V
+	_foot_jump_y = 0.0001
+	_foot_land_dip = 0.0
+
+
 func _update_foot_cam(bob: float) -> void:
 	if foot_cam == null:
 		return
-	var eye := _foot_pos + Vector3(0.0, FOOT_EYE + bob, 0.0)
+	var eye_h := _foot_eye_height() + _foot_jump_y - _foot_land_dip
+	var eye := _foot_pos + Vector3(0.0, eye_h + bob, 0.0)
 	foot_cam.global_transform = Transform3D(Basis.from_euler(Vector3(_foot_pitch, _foot_yaw, 0.0)), eye)
 
 
 func _update_foot(delta: float) -> void:
 	var ix := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
 	var iz := Input.get_action_strength("accel") - Input.get_action_strength("brake")
-	var running := Input.is_action_pressed("clutch")
-	var max_spd := FOOT_RUN_SPEED if running else FOOT_WALK_SPEED
+	# присед (Ctrl): в воздухе не приседаем, при прыжке из приседа плавно встаём
+	var want_crouch := Input.is_action_pressed("crouch") and not _foot_airborne
+	if want_crouch:
+		_foot_crouch = minf(1.0, _foot_crouch + delta / FOOT_CROUCH_TIME)
+	else:
+		_foot_crouch = maxf(0.0, _foot_crouch - delta / FOOT_CROUCH_TIME)
+	var crouching := _foot_crouch > 0.5
+	var running := Input.is_action_pressed("clutch") and not crouching and not _foot_airborne
+	var max_spd := FOOT_WALK_SPEED
+	if _foot_airborne:
+		max_spd = FOOT_RUN_SPEED if Input.is_action_pressed("clutch") else FOOT_WALK_SPEED
+	elif crouching:
+		max_spd = FOOT_CROUCH_SPEED
+	elif running:
+		max_spd = FOOT_RUN_SPEED
 	var fwd := Vector3(-sin(_foot_yaw), 0.0, -cos(_foot_yaw))
 	var right := Vector3(cos(_foot_yaw), 0.0, -sin(_foot_yaw))
 	var wish := fwd * iz + right * ix
 	if wish.length() > 1.0:
 		wish = wish.normalized()
 	var target_vel := wish * max_spd
-	_foot_vel = _foot_vel.lerp(target_vel, 1.0 - exp(-11.0 * delta))
-	if _foot_vel.length() < 0.02 and wish.length() < 0.01:
+	# в воздухе управление слабее — горизонтальный разбег сохраняется в прыжке
+	var accel_k := 2.2 if _foot_airborne else 11.0
+	_foot_vel = _foot_vel.lerp(target_vel, 1.0 - exp(-accel_k * delta))
+	if _foot_vel.length() < 0.02 and wish.length() < 0.01 and not _foot_airborne:
 		_foot_vel = Vector3.ZERO
 	var prev := _foot_pos
 	var new_pos := _constrain_foot(_foot_pos + _foot_vel * delta)
@@ -1159,15 +1210,34 @@ func _update_foot(delta: float) -> void:
 	_foot_pos = new_pos
 	var spd := moved.length() / maxf(delta, 0.0001)
 	var bob := 0.0
-	if spd > 0.2:
-		_foot_bob_t += delta * (5.2 + 5.0 * clampf(spd / FOOT_RUN_SPEED, 0.0, 1.0))
-		bob = sin(_foot_bob_t) * 0.03 * clampf(spd / FOOT_WALK_SPEED, 0.0, 1.25)
-		_foot_step_acc += moved.length()
-		if _foot_step_acc >= (1.45 if running else 0.9):
-			_foot_step_acc = 0.0
-			_play_footstep(-2.5 if running else -4.0)
-	else:
+	if _foot_airborne:
+		# прыжок: подъём, затем падение; при приземлении — короткая просадка камеры
+		_foot_jump_vy -= FOOT_JUMP_G * delta
+		_foot_jump_y += _foot_jump_vy * delta
 		_foot_step_acc = minf(_foot_step_acc, 0.6)
+		if _foot_jump_y <= 0.0 and _foot_jump_vy < 0.0:
+			var impact := -_foot_jump_vy
+			_foot_jump_y = 0.0
+			_foot_jump_vy = 0.0
+			_foot_airborne = false
+			_foot_land_dip = clampf(impact * 0.014, 0.03, 0.085)
+			_play_footstep(-2.0)
+	else:
+		_foot_land_dip = maxf(0.0, _foot_land_dip - delta * 0.30)
+		if spd > 0.2:
+			var cf := _foot_crouch
+			_foot_bob_t += delta * (5.2 + 5.0 * clampf(spd / FOOT_RUN_SPEED, 0.0, 1.0)) * lerpf(1.0, 0.78, cf)
+			bob = sin(_foot_bob_t) * lerpf(0.03, 0.016, cf) * clampf(spd / FOOT_WALK_SPEED, 0.0, 1.25)
+			_foot_step_acc += moved.length()
+			var step_len := lerpf(1.45 if running else 0.9, 0.62, cf)
+			if _foot_step_acc >= step_len:
+				_foot_step_acc = 0.0
+				if cf > 0.5:
+					_play_footstep(-9.0)
+				else:
+					_play_footstep(-2.5 if running else -4.0)
+		else:
+			_foot_step_acc = minf(_foot_step_acc, 0.6)
 	_update_foot_cam(bob)
 
 

@@ -143,8 +143,8 @@ func _build() -> void:
 	fvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_hint_panel.add_child(fvb)
 	for line in [
-		"W A S D — идти (Shift — бежать)     мышь — осматриваться",
-		"E у водительской двери — сесть за руль",
+		"W A S D — идти (Shift — бежать)     Ctrl — присесть     Пробел — прыжок",
+		"мышь — осматриваться     E у водительской двери — сесть за руль",
 	]:
 		fvb.add_child(UiKit.label(line, 22, Color(0.82, 0.84, 0.86)))
 	_foot_hint_panel.visible = false
