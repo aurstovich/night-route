@@ -44,6 +44,7 @@ var parking_brake := false     # стояночный тормоз, пока и�
 
 # --- силовая установка и звук (отдельные компоненты)
 var _powertrain := VanPowertrain.new()
+var _lubrication := VanLubrication.new()
 var _audio: VanAudio
 
 # --- визуальные величины и анимации
@@ -67,6 +68,9 @@ var _steer_outer: Node3D
 var _steer_spin: Node3D
 var _needle: Node3D
 var _needle_temp: Node3D
+var _oil_lamp_mat: ShaderMaterial
+var _oil_lamp_halo: MeshInstance3D
+var _oil_lamp_shown := false
 var _key_dash: Node3D
 var _key_ign: Node3D
 var _gear_pivot: Node3D
@@ -110,6 +114,28 @@ var steer_input: float:
 	get: return _powertrain.steer_input
 var handbrake_on: bool:
 	get: return _powertrain.handbrake_on
+
+# --- состояние системы смазки (VanLubrication)
+var oil_level_l: float:
+	get: return _lubrication.oil_level_l
+	set(v): _lubrication.oil_level_l = v
+var oil_level_frac: float:
+	get: return _lubrication.oil_level_frac
+var oil_pressure_bar: float:
+	get: return _lubrication.oil_pressure_bar
+var oil_temp_c: float:
+	get: return _lubrication.oil_temp_c
+var oil_lamp_on: bool:
+	get: return _lubrication.low_pressure_lamp
+var lubrication_state: int:
+	get: return _lubrication.state
+var oil_leak_rate: float:
+	get: return _lubrication.leak_rate_l_per_s
+	set(v): _lubrication.set_leak_rate(v)
+
+
+func get_lubrication() -> VanLubrication:
+	return _lubrication
 
 
 func _ready() -> void:
@@ -177,6 +203,8 @@ func _physics_process(delta: float) -> void:
 		Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right"),
 		Input.is_action_pressed("handbrake"), parking_brake, clutch_in)
 	odometer += absf(_powertrain.forward_speed) * delta
+	# Система смазки: обороты, состояние двигателя, зажигание (ключ в замке) и шаг физики
+	_lubrication.update(delta, _powertrain.rpm, _powertrain.engine_on, key_state >= 2)
 	if _powertrain.clutch_pressed != clutch_before:
 		clutch_changed.emit(_powertrain.clutch_pressed)
 	# Руль: угол доводится до целевого (при заглушенном двигателе — к нулю)
@@ -344,6 +372,14 @@ func _build_visuals() -> void:
 	MeshKit.box(_needle_temp, Vector3(0.006, 0.026, 0.004), Vector3(0, 0.011, 0), MatLib.unlit_color(Color(0.96, 0.94, 0.86), 1.15))
 	MeshKit.box(_needle_temp, Vector3(0.012, 0.012, 0.006), Vector3(0, 0, 0), plastic_black)
 	_needle_temp.rotation.z = deg_to_rad(-262.5)
+	# контрольная лампа давления масла — поверх красной лампы на щитке
+	# (в текстуре 1024x576 центр лампы: 882, 460)
+	var oil_px := Vector3(panel_cx + (882.0 / 1024.0 - 0.5) * 0.40, panel_cy + (0.5 - 460.0 / 576.0) * 0.225, -1.450)
+	_oil_lamp_mat = MatLib.unlit_color(Color(0.13, 0.03, 0.02), 1.0)
+	_oil_lamp_mat = _oil_lamp_mat.duplicate() as ShaderMaterial
+	MeshKit.cyl(root, 0.0142, 0.0142, 0.0016, oil_px, _oil_lamp_mat, Vector3(PI * 0.5, 0, 0), 16)
+	_oil_lamp_halo = MeshKit.make_halo(root, oil_px + Vector3(0, 0, 0.004), Color(1.0, 0.16, 0.08, 0.85), 0.075)
+	_oil_lamp_halo.visible = false
 
 	# --- прикуриватель справа от щитка
 	MeshKit.cyl(root, 0.024, 0.026, 0.026, Vector3(0.292, 1.062, -1.489), plastic_black, Vector3(PI * 0.5, 0, 0), 10)
@@ -666,6 +702,10 @@ func get_status() -> Dictionary:
 		"temp": _powertrain.coolant_temp,
 		"cold": is_cold(),
 		"key_state": key_state,
+		"oil_pressure": _lubrication.oil_pressure_bar,
+		"oil_temp": _lubrication.oil_temp_c,
+		"oil_level": _lubrication.oil_level_l,
+		"oil_lamp": _lubrication.low_pressure_lamp,
 	}
 
 
@@ -720,6 +760,7 @@ func _refresh_key_visuals() -> void:
 func prepare_cold_start() -> void:
 	## Сброс всего в состояние «холодная машина, ключи на торпедо».
 	_powertrain.reset_cold()
+	_lubrication.reset_cold()
 	key_state = 0
 	_refresh_key_visuals()
 	_audio.stop_all_for_cold_start()
@@ -732,6 +773,7 @@ func debug_set_running() -> void:
 	key_state = 2
 	_refresh_key_visuals()
 	_powertrain.debug_set_running()
+	_lubrication.debug_set_running()
 
 
 func take_keys() -> bool:
@@ -893,6 +935,22 @@ func _process(delta: float) -> void:
 	_update_freshener(delta)
 	_update_camera_shake(delta)
 	_update_audio(delta)
+	_update_oil_lamp()
+
+
+func _update_oil_lamp() -> void:
+	## Контрольная лампа давления масла на щитке: тёмный светофильтр или яркая
+	## красная лампа с ореолом (по состоянию VanLubrication).
+	if _oil_lamp_mat == null:
+		return
+	var on := _lubrication.low_pressure_lamp
+	if on == _oil_lamp_shown:
+		return
+	_oil_lamp_shown = on
+	_oil_lamp_mat.set_shader_parameter("albedo_color", Color(1.0, 0.16, 0.08) if on else Color(0.13, 0.03, 0.02))
+	_oil_lamp_mat.set_shader_parameter("energy", 2.6 if on else 1.0)
+	if _oil_lamp_halo != null:
+		_oil_lamp_halo.visible = on
 
 
 func _update_wipers(delta: float) -> void:

@@ -330,6 +330,9 @@ func _run_debug_plan() -> void:
 	if _shot_plan == "foottest":
 		await _run_foottest()
 		return
+	if _shot_plan == "lubetest":
+		await _run_lubetest()
+		return
 	if _shot_plan == "quittest":
 		await _frames(20)
 		main_menu.quit_requested.emit()
@@ -994,6 +997,79 @@ func _run_foottest() -> void:
 	Input.action_release("clutch")
 	print("[FOOT] RESULT ok=", ok)
 	_exit_app(0 if ok else 7)
+
+
+func _run_lubetest() -> void:
+	## Проверка связки системы смазки с Van (headless):
+	##  - prepare_cold_start() сбрасывает уровень, температуру, давление и лампу;
+	##  - при включённом зажигании и заглушенном двигателе лампа горит, без зажигания — нет;
+	##  - после запуска двигателя появляется давление, лампа гаснет, состояние NORMAL;
+	##  - при критически низком уровне давление падает, лампа загорается (и на щитке);
+	##  - debug_set_running() даёт прогретое масло и нормальное давление;
+	##  - get_status() отдаёт поля смазки.
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(10)
+	hud.visible = false
+	var van: Van = world.van
+	var ok := true
+	# 1. сброс при старте рейса
+	var cold: bool = van.oil_level_l == VanLubrication.OIL_CAPACITY_L and van.oil_pressure_bar == 0.0 \
+		and not van.oil_lamp_on and van.lubrication_state == VanLubrication.State.OFF and not van._oil_lamp_shown
+	print("[LUBE-VAN] cold: level=%.2f p=%.2f lamp=%s state=%d visual=%s" % [van.oil_level_l, van.oil_pressure_bar, str(van.oil_lamp_on), van.lubrication_state, str(van._oil_lamp_shown)])
+	ok = ok and cold
+	# 2. ключи на торпедо / в замке зажигания
+	await _tap_action("interact")
+	await _frames(3)
+	var keys_taken: bool = van.key_state == 1 and not van.oil_lamp_on
+	await _tap_action("interact")
+	await _frames(4)
+	var ign_lamp: bool = van.key_state == 2 and van.oil_lamp_on and van.lubrication_state == VanLubrication.State.OFF
+	await _frames(2)
+	var ign_visual: bool = van._oil_lamp_shown and van._oil_lamp_halo != null and van._oil_lamp_halo.visible
+	print("[LUBE-VAN] ignition: keys_taken=%s lamp_on=%s visual=%s" % [str(keys_taken), str(ign_lamp), str(ign_visual)])
+	ok = ok and keys_taken and ign_lamp and ign_visual
+	# 3. прокрутка стартером и запуск: давление появляется, лампа гаснет
+	await _hold_begin("interact")
+	await _frames(20)
+	var crank_lamp: bool = van.is_starting() and van.oil_lamp_on
+	await _frames(125)
+	await _hold_end("interact")
+	await _frames(30)
+	var running: bool = van.engine_on and van.oil_pressure_bar > 1.0 and van.oil_pressure_bar < VanLubrication.PRESSURE_MAX_BAR \
+		and not van.oil_lamp_on and van.lubrication_state == VanLubrication.State.NORMAL and not van._oil_lamp_shown \
+		and van._oil_lamp_halo != null and not van._oil_lamp_halo.visible
+	print("[LUBE-VAN] run: crank_lamp=%s engine_on=%s p=%.2f temp=%.1f lamp=%s state=%d visual=%s" % [str(crank_lamp), str(van.engine_on), van.oil_pressure_bar, van.oil_temp_c, str(van.oil_lamp_on), van.lubrication_state, str(van._oil_lamp_shown)])
+	ok = ok and crank_lamp and running
+	# 4. критически низкий уровень: давление падает, лампа загорается на щитке
+	van.oil_level_l = 0.5
+	await _frames(70)
+	var low: bool = van.oil_pressure_bar < 0.1 and van.oil_lamp_on and van.lubrication_state == VanLubrication.State.CRITICAL
+	await _frames(2)
+	var low_visual: bool = van._oil_lamp_shown and van._oil_lamp_halo.visible
+	print("[LUBE-VAN] low_level: p=%.2f lamp=%s state=%d visual=%s" % [van.oil_pressure_bar, str(van.oil_lamp_on), van.lubrication_state, str(low_visual)])
+	ok = ok and low and low_visual
+	# 5. сброс состояния
+	van.prepare_cold_start()
+	await _frames(4)
+	var reset_ok: bool = van.oil_level_l == VanLubrication.OIL_CAPACITY_L and van.oil_pressure_bar == 0.0 \
+		and not van.oil_lamp_on and van.lubrication_state == VanLubrication.State.OFF and not van._oil_lamp_shown \
+		and van._oil_lamp_halo != null and not van._oil_lamp_halo.visible
+	print("[LUBE-VAN] reset: level=%.2f p=%.2f lamp=%s state=%d visual=%s" % [van.oil_level_l, van.oil_pressure_bar, str(van.oil_lamp_on), van.lubrication_state, str(van._oil_lamp_shown)])
+	ok = ok and reset_ok
+	# 6. debug_set_running() и get_status()
+	van.debug_set_running()
+	await _frames(4)
+	var dbg: bool = van.engine_on and van.oil_pressure_bar > 0.9 and van.oil_pressure_bar < 1.2 \
+		and is_equal_approx(van.oil_temp_c, VanLubrication.OIL_TEMP_OPERATING_C) and not van.oil_lamp_on \
+		and van.lubrication_state == VanLubrication.State.NORMAL
+	var st: Dictionary = van.get_status()
+	var st_ok: bool = st.has("oil_pressure") and st.has("oil_lamp") and st.has("oil_temp") and st.has("oil_level") \
+		and float(st["oil_pressure"]) > 0.9 and not bool(st["oil_lamp"])
+	print("[LUBE-VAN] debug_running=%s status=%s p=%.2f temp=%.1f" % [str(dbg), str(st_ok), van.oil_pressure_bar, van.oil_temp_c])
+	ok = ok and dbg and st_ok
+	print("[LUBE-VAN] RESULT ok=", ok)
+	_exit_app(0 if ok else 9)
 
 
 func _run_foot_shots(dir: String) -> void:
