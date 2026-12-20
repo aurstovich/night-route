@@ -2,6 +2,9 @@ class_name Van
 extends VehicleBody3D
 ## Фургон «буханка»: физика VehicleBody3D, кабина от первого лица, фары,
 ## приборная панель, звук двигателя. Перед машины — локальная -Z.
+## Силовая установка (двигатель, сцепление, КПП, стартер, тяга и тормоз) —
+## в VanPowertrain, звук — в VanAudio; здесь кузов и визуал, органы управления,
+## свет, дворники, дверь и водитель.
 
 signal engine_started
 signal engine_stopped
@@ -20,29 +23,9 @@ const TRACK_X := 0.84
 const FRONT_Z := -1.28
 const REAR_Z := 1.32
 
-const MAX_FORWARD_FORCE := 1300.0
-const REVERSE_FORCE := 700.0
-const SERVICE_BRAKE := 55.0
-const HANDBRAKE_FORCE := 130.0
-const TOP_SPEED_KMH := 68.0
 const REST_OFFSET := 0.052
 
-# --- МКПП и холодный пуск
-const GEAR_MAX_KMH := {-1: 16.0, 1: 18.0, 2: 33.0, 3: 49.0, 4: 68.0}
-const GEAR_FADE_KMH := {-1: 10.0, 1: 11.0, 2: 23.0, 3: 37.0, 4: 50.0}
-const GEAR_FORCE_N := {-1: 900.0, 1: 1500.0, 2: 1050.0, 3: 780.0, 4: 600.0}
-const GEAR_LABELS := {-1: "R", 0: "N", 1: "1", 2: "2", 3: "3", 4: "4"}
-const IDLE_RPM := 800.0
-const REDLINE_RPM := 4200.0
-const STALL_RPM := 700.0
-const CRANK_BASE := 1.35
-const CRANK_COLD_EXTRA := 0.75
-const TEMP_COLD := 0.10
-const TEMP_READY := 0.40
-const TEMP_OPERATING := 0.55
-const HEAT_RATE_IDLE := 0.020
-const HEAT_RATE_LOAD := 0.028
-
+# --- камера и обзор из кабины
 const CAM_EYE := Vector3(-0.40, 1.50, -0.76)
 const CAM_BASE_PITCH := -0.15
 const CAM_PITCH_MIN := -0.70
@@ -53,34 +36,21 @@ const LOOK_SENS := 0.0022
 # --- управление / состояние
 var controls_enabled := false
 var look_enabled := false
-var engine_on := false
 var lights_mode := 0  # 0 — выкл, 1 — ближний, 2 — дальний
 var wipers_on := true  # стеклоочистители (R — вкл/выкл)
-var forward_speed := 0.0  # м/с, + вперёд
-var speed_kmh := 0.0
 var odometer := 0.0
-var throttle_input := 0.0  # газ 0..1
-var brake_input := 0.0  # тормоз 0..1
-var steer_input := 0.0
-var handbrake_on := false
-
-# --- трансмиссия, ключи, прогрев
-var gear := 0  # -1 R, 0 N, 1..4
-var clutch_pressed := false
-var clutch_engaged := 0.0  # 0 = выжато, 1 = отпущено (сглажено)
-var rpm := 0.0
-var coolant_temp := TEMP_COLD
 var key_state := 0  # 0 — ключи на панели, 1 — взяты, 2 — в замке зажигания
+var parking_brake := false     # стояночный тормоз, пока игрок вне машины
 
-var _starting := false
-var _start_timer := 0.0
-var _reverse_mode := false
+# --- силовая установка и звук (отдельные компоненты)
+var _powertrain := VanPowertrain.new()
+var _audio: VanAudio
+
+# --- визуальные величины и анимации
 var _steer_vis := 0.0
 var _wheel_spin := 0.0
 var _cam_yaw := 0.0
 var _cam_pitch := 0.0
-var _was_skid := 0.0
-var _assist_speed := 0.0
 var _wiper_pivots: Array[Node3D] = []
 var _wiper_phase := 0.0
 var _wiper_k := 0.0
@@ -108,7 +78,6 @@ var _driver_door: Node3D
 var _driver_door_holder: Node3D
 var _door_open := 0.0          # 0 — дверь закрыта, 1 — открыта
 var _door_target := 0.0
-var parking_brake := false     # стояночный тормоз, пока игрок вне машины
 var _headlights: Array[SpotLight3D] = []
 var _headlight_halos: Array[MeshInstance3D] = []
 var _headlight_lens_mat: ShaderMaterial
@@ -116,18 +85,31 @@ var _tail_mat: ShaderMaterial
 var _cab_light: OmniLight3D
 var _cargo_light: OmniLight3D
 
-var _engine_loop: AudioStreamPlayer
-var _engine_sub: AudioStreamPlayer
-var _engine_start_sfx: AudioStreamPlayer
-var _engine_stop_sfx: AudioStreamPlayer
-var _tire_loop: AudioStreamPlayer
-var _cabin_loop: AudioStreamPlayer
-var _wiper_player: AudioStreamPlayer
-var _crank_player: AudioStreamPlayer
-var _key_player: AudioStreamPlayer
-var _door_open_sfx: AudioStreamPlayer
-var _door_close_sfx: AudioStreamPlayer
-var _audio_speed_smooth := 0.0
+# --- состояние силовой установки: доступно снаружи как раньше (van.engine_on, van.gear, ...)
+var engine_on: bool:
+	get: return _powertrain.engine_on
+var forward_speed: float:
+	get: return _powertrain.forward_speed
+var speed_kmh: float:
+	get: return _powertrain.speed_kmh
+var gear: int:
+	get: return _powertrain.gear
+var clutch_pressed: bool:
+	get: return _powertrain.clutch_pressed
+var clutch_engaged: float:
+	get: return _powertrain.clutch_engaged
+var rpm: float:
+	get: return _powertrain.rpm
+var coolant_temp: float:
+	get: return _powertrain.coolant_temp
+var throttle_input: float:
+	get: return _powertrain.throttle_input
+var brake_input: float:
+	get: return _powertrain.brake_input
+var steer_input: float:
+	get: return _powertrain.steer_input
+var handbrake_on: bool:
+	get: return _powertrain.handbrake_on
 
 
 func _ready() -> void:
@@ -185,151 +167,41 @@ func _build_physics() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Стартер: прокрутка до схватывания (на холодную дольше)
-	if _starting:
-		if not (controls_enabled and Input.is_action_pressed("interact")):
-			# ключ отпущен — стартер останавливается
-			_starting = false
-			_start_timer = 0.0
-			rpm = 0.0
-			if _crank_player != null:
-				_crank_player.stop()
-		else:
-			_start_timer -= delta
-			rpm = lerpf(rpm, 240.0 + sin(_shake_t * 37.0) * 30.0, 1.0 - exp(-10.0 * delta))
-			if _start_timer <= 0.0:
-				_starting = false
-				engine_on = true
-				rpm = 1600.0
-				if _crank_player != null:
-					_crank_player.stop()
-				engine_started.emit()
-
-	forward_speed = linear_velocity.dot(-global_transform.basis.z)
-	speed_kmh = forward_speed * 3.6
-	odometer += absf(forward_speed) * delta
-
-	# Сцепление: зажато = разомкнуто, момент на колёса не идёт
-	var want_clutch := controls_enabled and Input.is_action_pressed("clutch")
-	if want_clutch != clutch_pressed:
-		clutch_pressed = want_clutch
-		clutch_changed.emit(clutch_pressed)
-	var eng_target := 0.0 if (want_clutch or not controls_enabled) else 1.0
-	var eng_rate := 16.0 if eng_target < clutch_engaged else 4.2
-	clutch_engaged = move_toward(clutch_engaged, eng_target, eng_rate * delta)
-
-	# Температура охлаждающей жидкости: прогрев и остывание
-	if engine_on:
-		var load_k := clampf(throttle_input, 0.0, 1.0) * 0.5 + clampf(absf(forward_speed) / 12.0, 0.0, 1.0) * 0.5
-		var heat := lerpf(HEAT_RATE_IDLE, HEAT_RATE_LOAD, load_k)
-		if speed_kmh > 25.0:
-			heat *= 0.78
-		coolant_temp = clampf(coolant_temp + heat * delta, 0.04, 1.0)
-	else:
-		coolant_temp = clampf(coolant_temp - 0.002 * delta, 0.04, 1.0)
-
-	if not engine_on:
-		engine_force = 0.0
-		brake = HANDBRAKE_FORCE if parking_brake else 24.0
-		steering = move_toward(steering, 0.0, 3.0 * delta)
-		if not controls_enabled or not _starting:
-			throttle_input = 0.0
-			brake_input = 0.0
-			steer_input = 0.0
-			handbrake_on = false
-		if not _starting:
-			rpm = lerpf(rpm, 0.0, 1.0 - exp(-6.0 * delta))
+	# Органы управления читаются здесь и передаются в модель силовой установки.
+	var crank_held := controls_enabled and Input.is_action_pressed("interact")
+	var clutch_in := controls_enabled and Input.is_action_pressed("clutch")
+	var clutch_before := _powertrain.clutch_pressed
+	var ev := _powertrain.update(delta, _shake_t, linear_velocity.dot(-global_transform.basis.z),
+		crank_held, controls_enabled,
+		Input.get_action_strength("accel"), Input.get_action_strength("brake"),
+		Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right"),
+		Input.is_action_pressed("handbrake"), parking_brake, clutch_in)
+	odometer += absf(_powertrain.forward_speed) * delta
+	if _powertrain.clutch_pressed != clutch_before:
+		clutch_changed.emit(_powertrain.clutch_pressed)
+	# Руль: угол доводится до целевого (при заглушенном двигателе — к нулю)
+	steering = move_toward(steering, _powertrain.steering_target, _powertrain.steering_rate * delta)
+	# События шага: двигатель схватился / заглох
+	if ev["started"]:
+		_audio.stop_crank()
+		engine_started.emit()
+	if ev["stalled"]:
+		_on_powertrain_stalled()
 		return
-
-	# --- Ввод
-	if controls_enabled:
-		throttle_input = Input.get_action_strength("accel")
-		brake_input = Input.get_action_strength("brake")
-		steer_input = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
-		handbrake_on = Input.is_action_pressed("handbrake")
-	else:
-		throttle_input = 0.0
-		brake_input = 0.0
-		steer_input = 0.0
-		handbrake_on = false
-
-	# Руль: положительное steering = влево
-	var speed_ratio := clampf(speed_kmh / 60.0, 0.0, 1.0)
-	var max_steer := lerpf(0.38, 0.09, speed_ratio)
-	var steer_target := steer_input * max_steer
-	var steer_rate := 2.6 if absf(steer_input) > 0.05 else 3.4
-	steering = move_toward(steering, steer_target, steer_rate * delta)
-
-	# --- Коробка передач, сцепление, двигатель
-	var gk := absi(gear)
-	var g_dir := 0.0
-	if gear > 0:
-		g_dir = 1.0
-	elif gear == -1:
-		g_dir = -1.0
-	var cold := coolant_temp < TEMP_READY
-	var warm_k := clampf((coolant_temp - TEMP_COLD) / (TEMP_READY - TEMP_COLD), 0.0, 1.0)
-	var speed_in_gear := forward_speed * 3.6 * g_dir if gk > 0 else 0.0
-	var wheel_rpm := 0.0
-	if gk > 0:
-		wheel_rpm = clampf(maxf(speed_in_gear, 0.0) / float(GEAR_MAX_KMH[gear]) * REDLINE_RPM, 0.0, REDLINE_RPM)
-	var stall_rpm := STALL_RPM * (1.3 if cold else 1.0)
-	var need_throttle := (0.22 if (gk == 1 or gear == -1) else 0.5) + (0.12 if cold else 0.0)
-	# Сцепление отпущено на передаче, а оборотов мало: либо буксует (с газом), либо глохнет
-	var launching := false
-	if gk > 0 and clutch_engaged > 0.45:
-		if speed_in_gear < -1.5 and absf(forward_speed) > 2.0:
-			_stall_engine()
-			return
-		if wheel_rpm < stall_rpm:
-			if throttle_input < need_throttle:
-				_stall_engine()
-				return
-			launching = true
-
-	# Обороты двигателя
-	var target_rpm := IDLE_RPM
-	if gk == 0 or clutch_engaged <= 0.08:
-		target_rpm = IDLE_RPM + throttle_input * (REDLINE_RPM - IDLE_RPM) * 0.9
-	elif launching:
-		# пробуксовка сцепления при трогании
-		target_rpm = maxf(IDLE_RPM + throttle_input * 1250.0, wheel_rpm + 250.0)
-	else:
-		target_rpm = maxf(wheel_rpm, IDLE_RPM * 0.55)
-	var rpm_rate := 7.5 if target_rpm > rpm else 4.5
-	rpm = lerpf(rpm, target_rpm, 1.0 - exp(-rpm_rate * delta))
-	if cold and rpm < IDLE_RPM * 1.5:
-		rpm += sin(_shake_t * 21.0) * 55.0 * delta
-	rpm = clampf(rpm, 0.0, REDLINE_RPM * 1.03)
-
-	# Тяга и тормоза
-	var drive := 0.0
-	var brk := 4.0
-	if parking_brake or handbrake_on:
-		brk = HANDBRAKE_FORCE
-	elif brake_input > 0.02:
-		brk = brake_input * SERVICE_BRAKE
-	elif gk > 0 and clutch_engaged > 0.5 and throttle_input < 0.05:
-		brk = 6.5  # торможение двигателем
-	if gk > 0 and clutch_engaged > 0.02 and speed_in_gear >= -2.0:
-		var max_kmh := float(GEAR_MAX_KMH[gear])
-		var fade_kmh := float(GEAR_FADE_KMH[gear])
-		var fade := 1.0
-		if speed_in_gear > fade_kmh:
-			fade = clampf(1.0 - (speed_in_gear - fade_kmh) / (max_kmh - fade_kmh), 0.05, 1.0)
-		if speed_in_gear >= max_kmh:
-			fade = 0.0
-		var cold_factor := lerpf(0.58, 1.0, warm_k)
-		if cold and throttle_input < 0.45:
-			cold_factor *= 0.82
-		drive = g_dir * throttle_input * float(GEAR_FORCE_N[gear]) * fade * cold_factor * clutch_engaged
-		if launching:
-			drive *= 0.85
-	engine_force = -drive
-	brake = brk
-
+	engine_force = -_powertrain.drive_force
+	brake = _powertrain.brake_force
 	# Лёгкая компенсация потери скорости в повороте: только продольная составляющая.
 	_apply_cornering_assist(delta)
+
+
+func _on_powertrain_stalled() -> void:
+	## Двигатель заглох (бросили сцепление на малых оборотах и т. п.).
+	_audio.on_stall()
+	_wiper_phase = 0.0
+	set_lights(0)
+	engine_stopped.emit()
+	engine_stalled.emit()
+	warning.emit("Двигатель заглох!")
 
 
 func _apply_cornering_assist(_delta: float) -> void:
@@ -353,9 +225,7 @@ func reset_motion() -> void:
 	engine_force = 0.0
 	brake = 10.0
 	steering = 0.0
-	_reverse_mode = false
-	forward_speed = 0.0
-	_assist_speed = 0.0
+	_powertrain.forward_speed = 0.0
 
 
 func teleport(xform: Transform3D) -> void:
@@ -722,35 +592,12 @@ func _build_camera() -> void:
 
 
 func _build_audio() -> void:
-	_engine_loop = _make_player(AudioLib.sfx("engine_loop.wav", true), "engine_loop")
-	_engine_sub = _make_player(AudioLib.sfx("engine_loop.wav", true), "engine_sub")
-	_engine_start_sfx = _make_player(AudioLib.sfx("engine_start.wav"), "engine_start")
-	_engine_stop_sfx = _make_player(AudioLib.sfx("engine_stop.wav"), "engine_stop")
-	_tire_loop = _make_player(AudioLib.sfx("tire_snow_loop.wav", true), "tire_snow")
-	_cabin_loop = _make_player(AudioLib.sfx("cabin_rattle_loop.wav", true), "cabin_rattle")
-	_wiper_player = _make_player(AudioLib.sfx("wiper_sweep.wav"), "wiper")
-	_crank_player = _make_player(AudioLib.sfx("engine_crank.wav", true), "engine_crank")
-	_key_player = _make_player(AudioLib.sfx("key_jingle.wav"), "key_jingle")
-	_door_open_sfx = _make_player(AudioLib.sfx("door_open.wav"), "door_open")
-	_door_close_sfx = _make_player(AudioLib.sfx("door_close.wav"), "door_close")
-	for p in [_engine_loop, _engine_sub, _tire_loop, _cabin_loop]:
-		if p != null and p.stream != null:
-			p.volume_db = -60.0
+	_audio = VanAudio.new()
+	_audio.name = "Audio"
+	add_child(_audio)
+	_audio.setup()
 
 
-func _make_player(stream: AudioStream, node_name: String) -> AudioStreamPlayer:
-	var p := AudioStreamPlayer.new()
-	p.name = node_name
-	p.bus = "SFX"
-	p.stream = stream
-	p.volume_db = 0.0
-	add_child(p)
-	p.add_to_group("pausable_audio")
-	return p
-
-
-# ================================================================ УПРАВЛЕНИЕ
-# ================================================================ УПРАВЛЕНИЕ
 func apply_look(relative: Vector2) -> void:
 	## Обзор мышью из кабины (вызывается из Main, т.к. мир лежит в SubViewport).
 	if not look_enabled or cab_camera == null or not cab_camera.current:
@@ -779,8 +626,8 @@ func _update_camera_shake(delta: float) -> void:
 	_shake_t += delta
 	var amp := 0.0
 	if engine_on:
-		amp = 0.20 + clampf(absf(forward_speed) / 10.0, 0.0, 1.0) * 0.80 + clampf((rpm - IDLE_RPM) / 3200.0, 0.0, 0.35)
-	elif _starting:
+		amp = 0.20 + clampf(absf(forward_speed) / 10.0, 0.0, 1.0) * 0.80 + clampf((rpm - VanPowertrain.IDLE_RPM) / 3200.0, 0.0, 0.35)
+	elif _powertrain.starting:
 		amp = 0.27
 	var t := _shake_t
 	var px := (sin(t * 13.3) * 0.0011 + sin(t * 7.1 + 1.2) * 0.0008) * amp
@@ -806,17 +653,17 @@ func set_cab_mode(active: bool) -> void:
 
 # ================================================================ ДВИГАТЕЛЬ И ТРАНСМИССИЯ
 func is_cold() -> bool:
-	return coolant_temp < TEMP_READY
+	return _powertrain.is_cold()
 
 
 func get_status() -> Dictionary:
 	return {
-		"engine_on": engine_on,
-		"cranking": _starting,
-		"gear": gear,
-		"clutch_pressed": clutch_pressed,
-		"rpm": rpm,
-		"temp": coolant_temp,
+		"engine_on": _powertrain.engine_on,
+		"cranking": _powertrain.starting,
+		"gear": _powertrain.gear,
+		"clutch_pressed": _powertrain.clutch_pressed,
+		"rpm": _powertrain.rpm,
+		"temp": _powertrain.coolant_temp,
 		"cold": is_cold(),
 		"key_state": key_state,
 	}
@@ -834,12 +681,7 @@ func set_driver_door(open: bool) -> void:
 	if target == _door_target:
 		return
 	_door_target = target
-	if open:
-		if _door_open_sfx != null and _door_open_sfx.stream != null:
-			_door_open_sfx.play()
-	else:
-		if _door_close_sfx != null and _door_close_sfx.stream != null:
-			_door_close_sfx.play()
+	_audio.play_door(open)
 
 
 func snap_driver_door() -> void:
@@ -864,8 +706,7 @@ func is_driver_visible() -> bool:
 
 func force_neutral() -> void:
 	## Поставить рычаг КПП в нейтраль (при выходе из машины).
-	if gear != 0:
-		gear = 0
+	if _powertrain.force_neutral():
 		gear_changed.emit(gear)
 
 
@@ -878,23 +719,10 @@ func _refresh_key_visuals() -> void:
 
 func prepare_cold_start() -> void:
 	## Сброс всего в состояние «холодная машина, ключи на торпедо».
-	engine_on = false
-	_starting = false
-	_start_timer = 0.0
-	gear = 0
-	clutch_pressed = false
-	clutch_engaged = 0.0
-	rpm = 0.0
-	throttle_input = 0.0
-	brake_input = 0.0
-	steer_input = 0.0
-	handbrake_on = false
-	coolant_temp = TEMP_COLD
+	_powertrain.reset_cold()
 	key_state = 0
 	_refresh_key_visuals()
-	for p in [_engine_loop, _engine_sub, _tire_loop, _cabin_loop, _wiper_player, _crank_player]:
-		if p != null:
-			p.stop()
+	_audio.stop_all_for_cold_start()
 	_wiper_phase = 0.0
 	gear_changed.emit(gear)
 
@@ -903,14 +731,7 @@ func debug_set_running() -> void:
 	## Для отладочных кадров/скриптов: машина уже прогрета и заведена.
 	key_state = 2
 	_refresh_key_visuals()
-	engine_on = true
-	_starting = false
-	_start_timer = 0.0
-	coolant_temp = TEMP_OPERATING
-	gear = 0
-	clutch_pressed = false
-	clutch_engaged = 1.0
-	rpm = IDLE_RPM
+	_powertrain.debug_set_running()
 
 
 func take_keys() -> bool:
@@ -918,9 +739,7 @@ func take_keys() -> bool:
 		return false
 	key_state = 1
 	_refresh_key_visuals()
-	if _key_player != null and _key_player.stream != null:
-		_key_player.pitch_scale = 1.0
-		_key_player.play()
+	_audio.play_key(1.0)
 	return true
 
 
@@ -929,9 +748,7 @@ func insert_key() -> bool:
 		return false
 	key_state = 2
 	_refresh_key_visuals()
-	if _key_player != null and _key_player.stream != null:
-		_key_player.pitch_scale = 1.18
-		_key_player.play()
+	_audio.play_key(1.18)
 	return true
 
 
@@ -941,34 +758,23 @@ func shift_to(g: int) -> String:
 		return ""
 	if g == gear:
 		return ""
-	if not (controls_enabled and Input.is_action_pressed("clutch")):
-		var msg := "Выжмите сцепление (Shift)"
+	var clutch_ok := controls_enabled and Input.is_action_pressed("clutch")
+	var msg := _powertrain.check_shift(g, speed_kmh, forward_speed, clutch_ok)
+	if msg != "":
 		warning.emit(msg)
 		return msg
-	if _starting:
+	if _powertrain.starting:
 		return ""
-	if g == -1 and forward_speed > 3.0:
-		var msg2 := "Остановитесь, чтобы включить заднюю"
-		warning.emit(msg2)
-		return msg2
-	if g > 0 and forward_speed < -3.0:
-		var msg3 := "Остановитесь, чтобы включить передачу вперёд"
-		warning.emit(msg3)
-		return msg3
-	if g > 0 and speed_kmh > float(GEAR_MAX_KMH[g]) + 3.0:
-		var msg4 := "Слишком быстро для передачи %d" % g
-		warning.emit(msg4)
-		return msg4
 	if _driver != null:
 		_driver.play_gear_shift(g)
-	gear = g
+	_powertrain.gear = g
 	gear_changed.emit(gear)
 	return ""
 
 
 func start_engine() -> bool:
 	## Поворот ключа: стартер крутит, двигатель схватывается не сразу.
-	if engine_on or _starting:
+	if engine_on or _powertrain.starting:
 		return false
 	if key_state < 2:
 		warning.emit("Сначала вставьте ключ в зажигание")
@@ -976,58 +782,26 @@ func start_engine() -> bool:
 	if gear != 0 and not (controls_enabled and Input.is_action_pressed("clutch")):
 		warning.emit("Выжмите сцепление (Shift), чтобы завестись")
 		return false
-	_starting = true
-	var cold_k := clampf((TEMP_READY - coolant_temp) / (TEMP_READY - TEMP_COLD), 0.0, 1.0)
-	_start_timer = CRANK_BASE + CRANK_COLD_EXTRA * cold_k
-	if _crank_player != null and _crank_player.stream != null:
-		_crank_player.play()
+	if not _powertrain.begin_start():
+		return false
+	_audio.play_crank()
 	return true
 
 
 func stop_engine() -> void:
-	var was_on := engine_on or _starting
-	engine_on = false
-	_starting = false
-	_start_timer = 0.0
-	if _crank_player != null:
-		_crank_player.stop()
-	for p in [_engine_loop, _engine_sub, _tire_loop, _cabin_loop, _wiper_player]:
-		if p != null:
-			p.stop()
+	var was_on := _powertrain.stop()
+	_audio.stop_crank()
+	_audio.stop_running_loops()
 	_wiper_phase = 0.0
-	if was_on and _engine_stop_sfx != null and _engine_stop_sfx.stream != null:
-		_engine_stop_sfx.play()
+	if was_on:
+		_audio.play_engine_stop()
 	set_lights(0)
 	if was_on:
 		engine_stopped.emit()
 
 
-func _stall_engine() -> void:
-	## Двигатель заглох (бросили сцепление на малых оборотах и т. п.).
-	if not engine_on:
-		return
-	engine_on = false
-	_starting = false
-	_start_timer = 0.0
-	if _engine_loop != null:
-		_engine_loop.stop()
-	if _engine_sub != null:
-		_engine_sub.stop()
-	if _tire_loop != null:
-		_tire_loop.stop()
-	if _cabin_loop != null:
-		_cabin_loop.stop()
-	_wiper_phase = 0.0
-	if _engine_stop_sfx != null and _engine_stop_sfx.stream != null:
-		_engine_stop_sfx.play()
-	set_lights(0)
-	engine_stopped.emit()
-	engine_stalled.emit()
-	warning.emit("Двигатель заглох!")
-
-
 func is_starting() -> bool:
-	return _starting
+	return _powertrain.starting
 
 
 # ================================================================ СВЕТ
@@ -1065,8 +839,8 @@ func toggle_wipers() -> void:
 	wipers_on = not wipers_on
 	if wipers_on:
 		_wiper_phase = 0.0
-	elif _wiper_player != null:
-		_wiper_player.stop()
+	else:
+		_audio.stop_wiper()
 
 
 # ================================================================ ПРОЦЕСС
@@ -1088,7 +862,7 @@ func _process(delta: float) -> void:
 	if _needle_temp != null:
 		_needle_temp.rotation.z = deg_to_rad(-240.0 - coolant_temp * 225.0)
 	if _key_ign != null:
-		var key_turn := -0.55 if _starting else 0.0
+		var key_turn := -0.55 if _powertrain.starting else 0.0
 		_key_ign.rotation.z = lerpf(_key_ign.rotation.z, key_turn, 1.0 - exp(-14.0 * delta))
 	# Педали: сцепление (Shift), тормоз (S), газ (W) — визуально нажимаются
 	if _pedal_clutch != null:
@@ -1128,8 +902,7 @@ func _update_wipers(delta: float) -> void:
 		_wiper_phase = fmod(_wiper_phase + delta / 1.35, 1.0)
 		# звук взмаха — когда дворники трогаются с места
 		if prev < 0.07 and _wiper_phase >= 0.07:
-			if _wiper_player != null and _wiper_player.stream != null:
-				_wiper_player.play()
+			_audio.play_wiper()
 		var p := _wiper_phase
 		if p < 0.13:
 			k_target = 0.0
@@ -1160,60 +933,4 @@ func _update_freshener(delta: float) -> void:
 
 
 func _update_audio(delta: float) -> void:
-	_audio_speed_smooth = lerpf(_audio_speed_smooth, absf(forward_speed), 1.0 - exp(-4.0 * delta))
-	if _crank_player != null and _crank_player.stream != null:
-		if _starting:
-			if not _crank_player.playing:
-				_crank_player.play()
-		elif _crank_player.playing:
-			_crank_player.stop()
-	if _engine_loop != null and _engine_loop.stream != null:
-		if engine_on:
-			if not _engine_loop.playing:
-				_engine_loop.play()
-			if _engine_sub != null and _engine_sub.stream != null and not _engine_sub.playing:
-				_engine_sub.play()
-			var rn := clampf(rpm / REDLINE_RPM, 0.0, 1.0)
-			var pitch := 0.62 + rn * 1.05 + throttle_input * 0.05
-			if is_cold() and rpm < 1400.0:
-				pitch += sin(_shake_t * 17.0) * 0.012
-			_engine_loop.pitch_scale = clampf(pitch, 0.55, 1.85)
-			var vol := lerpf(-16.0, -5.5, clampf(rn * 0.7 + throttle_input * 0.4, 0.0, 1.0))
-			if is_cold():
-				vol -= 1.5
-			_engine_loop.volume_db = lerpf(_engine_loop.volume_db, vol, 1.0 - exp(-8.0 * delta))
-			if _engine_sub != null and _engine_sub.stream != null:
-				_engine_sub.pitch_scale = _engine_loop.pitch_scale * 0.5
-				_engine_sub.volume_db = lerpf(_engine_sub.volume_db, vol - 7.0, 1.0 - exp(-8.0 * delta))
-		else:
-			_engine_loop.volume_db = lerpf(_engine_loop.volume_db, -50.0, 1.0 - exp(-10.0 * delta))
-			if _engine_loop.volume_db < -45.0 and _engine_loop.playing:
-				_engine_loop.stop()
-			if _engine_sub != null:
-				_engine_sub.volume_db = lerpf(_engine_sub.volume_db, -50.0, 1.0 - exp(-10.0 * delta))
-				if _engine_sub.volume_db < -45.0 and _engine_sub.playing:
-					_engine_sub.stop()
-	if _tire_loop != null and _tire_loop.stream != null:
-		if engine_on and _audio_speed_smooth > 1.0:
-			if not _tire_loop.playing:
-				_tire_loop.play()
-			var k := clampf(_audio_speed_smooth / 16.0, 0.0, 1.0)
-			_tire_loop.volume_db = lerpf(_tire_loop.volume_db, lerpf(-26.0, -11.0, k), 1.0 - exp(-6.0 * delta))
-			_tire_loop.pitch_scale = 0.85 + 0.3 * k
-		elif _tire_loop.playing:
-			_tire_loop.volume_db = lerpf(_tire_loop.volume_db, -50.0, 1.0 - exp(-8.0 * delta))
-			if _tire_loop.volume_db < -45.0:
-				_tire_loop.stop()
-	# Тихий скрип пластика салона на ходу
-	if _cabin_loop != null and _cabin_loop.stream != null:
-		if engine_on and _audio_speed_smooth > 1.5:
-			if not _cabin_loop.playing:
-				_cabin_loop.play()
-			var ck := clampf(_audio_speed_smooth / 14.0, 0.0, 1.0)
-			var cvol := lerpf(-31.0, -19.0, ck) + absf(steer_input) * 1.5
-			_cabin_loop.volume_db = lerpf(_cabin_loop.volume_db, cvol, 1.0 - exp(-5.0 * delta))
-			_cabin_loop.pitch_scale = 0.88 + 0.28 * ck
-		elif _cabin_loop.playing:
-			_cabin_loop.volume_db = lerpf(_cabin_loop.volume_db, -52.0, 1.0 - exp(-8.0 * delta))
-			if _cabin_loop.volume_db < -46.0:
-				_cabin_loop.stop()
+	_audio.update(delta, _shake_t, engine_on, _powertrain.starting, rpm, throttle_input, is_cold(), forward_speed, steer_input)
