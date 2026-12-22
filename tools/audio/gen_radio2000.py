@@ -37,7 +37,7 @@ for d in (TMP, TRACK_DIR, VOICE_DIR, TEXT_DIR, RAW_DIR, MIX_DIR):
     os.makedirs(d, exist_ok=True)
 OUT_MUSIC = os.path.join(ROOT, 'assets', 'audio', 'music')
 FFMPEG = r'E:\tools\ffmpeg\bin\ffmpeg.exe'
-TTS_PY = r'E:\ai-tts\tts.py'
+TTS_PY = r'E:\ai\ai-tts\tts.py'
 PY = sys.executable
 
 

@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 from nr_audio import (SR, write_wav, read_wav, fft_filter, resample_fft,
                       normalize_peak, normalize_rms, fade_in, fade_out, rms, peak, db_to_lin, lin_to_db)
 
-SILERO_PY = r'E:\ai-xtts\venv311\Scripts\python.exe'
+SILERO_PY = r'E:\ai\ai-xtts\venv311\Scripts\python.exe'
 SILERO_WORKER = os.path.join(HERE, 'silero_tts_worker.py')
 WORK_DIR = r'E:\temp\tmp\opencode\nr\silero\work'
 

@@ -32,7 +32,7 @@ VOICE_DIR = os.path.join(ROOT, 'assets', 'audio', 'voice')
 TMP_DIR = os.path.join(r'E:\temp\tmp\opencode\nr', 'voice_work')
 TEXT_DIR = os.path.join(TMP_DIR, 'texts')
 RAW_DIR = os.path.join(TMP_DIR, 'raw')
-TTS_PY = r'E:\ai-tts\tts.py'
+TTS_PY = r'E:\ai\ai-tts\tts.py'
 
 # --------------------------------------------------------- ФИНАЛЬНЫЕ ТЕКСТЫ --
 TEXTS_DISPATCHER = [
