@@ -16,6 +16,7 @@ signal lights_changed(mode)
 
 const VanBodyScript := preload("res://src/vehicle/van_body.gd")
 const VanInteriorScript := preload("res://src/vehicle/van_interior.gd")
+const DEFAULT_SPEC := preload("res://src/vehicle/specs/uaz_3741_base.tres")
 
 const WHEEL_RADIUS := 0.36
 const WHEEL_ATTACH_Y := 0.55
@@ -38,13 +39,31 @@ var controls_enabled := false
 var look_enabled := false
 var lights_mode := 0  # 0 — выкл, 1 — ближний, 2 — дальний
 var wipers_on := true  # стеклоочистители (R — вкл/выкл)
-var odometer := 0.0
+var odometer: float:
+	get: return _state.odometer_m
+	set(v): _state.odometer_m = v
 var key_state := 0  # 0 — ключи на панели, 1 — взяты, 2 — в замке зажигания
 var parking_brake := false     # стояночный тормоз, пока игрок вне машины
 
-# --- силовая установка и звук (отдельные компоненты)
+# --- техническая спецификация модификации (только данные; в физике пока не используется)
+@export var spec: VehicleSpec = DEFAULT_SPEC:
+	set(value):
+		spec = value if value != null else DEFAULT_SPEC
+		if _state != null:
+			_state.spec = spec
+		if _powertrain != null:
+			_powertrain.set_spec(spec)
+		if _fuel != null:
+			_fuel.setup_spec(spec)
+		if _electrical != null:
+			_electrical.setup_spec(spec)
+
+# --- силовая установка, состояние, топливо, электрика и звук (отдельные компоненты)
+var _state: VehicleState
 var _powertrain := VanPowertrain.new()
 var _lubrication := VanLubrication.new()
+var _fuel := VanFuel.new()
+var _electrical := VanElectrical.new()
 var _audio: VanAudio
 
 # --- визуальные величины и анимации
@@ -114,6 +133,10 @@ var steer_input: float:
 	get: return _powertrain.steer_input
 var handbrake_on: bool:
 	get: return _powertrain.handbrake_on
+var transfer_mode: String:
+	get: return _powertrain.transfer_mode
+var choke_on: bool:
+	get: return _powertrain.choke_on
 
 # --- состояние системы смазки (VanLubrication)
 var oil_level_l: float:
@@ -138,6 +161,54 @@ func get_lubrication() -> VanLubrication:
 	return _lubrication
 
 
+func get_spec() -> VehicleSpec:
+	return spec
+
+
+func toggle_choke() -> bool:
+	## Ручной подсос карбюратора (X): на холодную обогащает смесь и поднимает ХХ,
+	## на прогретом двигателе даёт переобогащение и снижает момент.
+	_powertrain.choke_on = not _powertrain.choke_on
+	warning.emit("Подсос: " + ("включён" if _powertrain.choke_on else "выключен"))
+	return _powertrain.choke_on
+
+
+func cycle_transfer_mode() -> bool:
+	## Переключить раздатку по кругу режимов из drive_modes (2H/4H/4L).
+	var modes := PackedStringArray(["4H", "4L", "2H"])
+	if spec != null and spec.is_known(&"drive_modes") and spec.drive_modes.size() > 0:
+		modes = spec.drive_modes
+	var idx := modes.find(_powertrain.transfer_mode)
+	var next_mode: String = modes[(idx + 1) % modes.size()] if idx >= 0 else modes[0]
+	if not _powertrain.set_transfer_mode(next_mode):
+		return false
+	warning.emit("Раздатка: %s" % next_mode)
+	return true
+
+
+func get_state() -> VehicleState:
+	return _state
+
+
+func get_powertrain() -> VanPowertrain:
+	return _powertrain
+
+
+func get_fuel() -> VanFuel:
+	return _fuel
+
+
+func get_electrical() -> VanElectrical:
+	return _electrical
+
+
+func _init() -> void:
+	_state = VehicleState.new(spec)
+	_powertrain.set_spec(spec)
+	_fuel.setup_spec(spec)
+	_electrical.setup_spec(spec)
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_physics()
@@ -150,6 +221,13 @@ func _ready() -> void:
 
 
 # ================================================================ ФИЗИКА
+func _effective_wheel_radius_m() -> float:
+	## Радиус колеса из спецификации; без известного значения — текущая константа Van.
+	if spec != null and spec.is_known(&"wheel_radius_m") and spec.wheel_radius_m > 0.0:
+		return spec.wheel_radius_m
+	return WHEEL_RADIUS
+
+
 func _build_physics() -> void:
 	mass = 1500.0
 	gravity_scale = 1.0
@@ -177,7 +255,7 @@ func _build_physics() -> void:
 	for d in defs:
 		var w := VehicleWheel3D.new()
 		w.position = d["pos"]
-		w.wheel_radius = WHEEL_RADIUS
+		w.wheel_radius = _effective_wheel_radius_m()
 		w.wheel_rest_length = 0.30
 		w.suspension_travel = 0.25
 		w.suspension_stiffness = 50.0
@@ -205,6 +283,15 @@ func _physics_process(delta: float) -> void:
 	odometer += absf(_powertrain.forward_speed) * delta
 	# Система смазки: обороты, состояние двигателя, зажигание (ключ в замке) и шаг физики
 	_lubrication.update(delta, _powertrain.rpm, _powertrain.engine_on, key_state >= 2)
+	# Топливо и электрика: расход, заряд АКБ, нагрузки (только архитектурно-игровые модели)
+	_fuel.update(delta, _powertrain.engine_on, _powertrain.rpm, _powertrain.get_redline_rpm(),
+		_powertrain.throttle_input, _powertrain.choke_on)
+	_electrical.update(delta, _powertrain.engine_on, _powertrain.rpm, _powertrain.get_redline_rpm(),
+		key_state >= 2, lights_mode, wipers_on, _powertrain.starting)
+	if _powertrain.engine_on and not _fuel.has_fuel():
+		_powertrain.stall()
+		_on_powertrain_stalled()
+		return
 	if _powertrain.clutch_pressed != clutch_before:
 		clutch_changed.emit(_powertrain.clutch_pressed)
 	# Руль: угол доводится до целевого (при заглушенном двигателе — к нулю)
@@ -216,10 +303,84 @@ func _physics_process(delta: float) -> void:
 	if ev["stalled"]:
 		_on_powertrain_stalled()
 		return
-	engine_force = -_powertrain.drive_force
-	brake = _powertrain.brake_force
+	# Единая раздача продольных сил на колёса: тяга/торможение двигателем — через
+	# engine_force, тормоза — через brake; в тормозном режиме engine_force обнуляется
+	# (Godot 4.7.2 игнорирует VehicleWheel3D.brake при ненулевом engine_force).
+	_apply_wheel_forces(delta)
 	# Лёгкая компенсация потери скорости в повороте: только продольная составляющая.
 	_apply_cornering_assist(delta)
+
+
+func _apply_drive_to_wheels(drive_total: float) -> void:
+	## Суммарная продольная сила на колёсах, Н (+ вперёд). VehicleWheel3D.engine_force
+	## задаётся на каждое колесо: в полном приводе (4H/4L) — по 1/4 на колесо (50/50 по осям),
+	## в 2H — по 1/2 на задние колёса, передние отключены (engine_force = 0).
+	## Низкоуровневый помощник: тормоза задаёт _apply_brakes_to_wheels(), а совместно
+	## с обнулением тяги в тормозном режиме — _apply_wheel_forces().
+	if _wheels.size() < 4:
+		engine_force = -drive_total
+		return
+	# Сначала обнуляем engine_force кузова: его установка может распространяться на колёса,
+	# поэтому индивидуальные engine_force колёс задаём после неё.
+	engine_force = 0.0
+	var front_fraction := _powertrain.get_front_drive_fraction()
+	var rear_fraction := 1.0 - front_fraction
+	_wheels[0].engine_force = -drive_total * front_fraction * 0.5
+	_wheels[1].engine_force = -drive_total * front_fraction * 0.5
+	_wheels[2].engine_force = -drive_total * rear_fraction * 0.5
+	_wheels[3].engine_force = -drive_total * rear_fraction * 0.5
+
+
+func _apply_brakes_to_wheels() -> void:
+	## Тормоза по осям через VehicleWheel3D.brake: передние колёса — brake_front_force,
+	## задние — brake_rear_force (ручник/паркинг — только задние). VehicleBody3D.brake
+	## обнуляем до установки колёсных значений, чтобы он их не перезаписал; при отсутствии
+	## четырёх колёс остаётся прежний общий body.brake.
+	if _wheels.size() < 4:
+		brake = _powertrain.brake_force
+		return
+	brake = 0.0
+	_wheels[0].brake = _powertrain.brake_front_force
+	_wheels[1].brake = _powertrain.brake_front_force
+	_wheels[2].brake = _powertrain.brake_rear_force
+	_wheels[3].brake = _powertrain.brake_rear_force
+
+
+func _apply_wheel_forces(delta: float) -> void:
+	## Раскладывает продольные силы VanPowertrain по колёсам с учётом особенности Godot 4.7.2:
+	## VehicleWheel3D.brake учитывается только при engine_force == 0 (при ненулевом
+	## engine_force импульс торможения не применяется). В обычном режиме тяга и торможение
+	## двигателем идут через engine_force, а brake — базовое сопротивление/тормоза на
+	## неведущих колёсах. Если нажат рабочий тормоз, ручник или стояночный тормоз,
+	## engine_force на всех колёсах обнуляется (тормоз пересиливает тягу), а торможение
+	## двигателем добавляется к brake ведущих колёс как импульс: F_торм_двиг · delta
+	## (brake в Godot — предел импульса за шаг физики, а не сила в ньютонах).
+	if _wheels.size() < 4:
+		engine_force = -_powertrain.drive_force
+		brake = _powertrain.brake_force
+		return
+	_apply_drive_to_wheels(_powertrain.drive_force)
+	_apply_brakes_to_wheels()
+	var braking_active := _powertrain.brake_input > 0.02 or _powertrain.handbrake_on or parking_brake
+	if not braking_active:
+		return
+	for w in _wheels:
+		w.engine_force = 0.0
+	# Торможение двигателем — это отрицательный момент сцепления (независимо от знака
+	# drive_force: в заднем ходу торможение двигателем даёт drive_force > 0).
+	var engine_brake_force := 0.0
+	if _powertrain.gear != 0 and _powertrain.clutch_torque_nm < -0.001:
+		engine_brake_force = absf(_powertrain.drive_force)
+	if engine_brake_force > 0.0:
+		var engine_brake_impulse := engine_brake_force * delta
+		var front_fraction := _powertrain.get_front_drive_fraction()
+		var rear_fraction := 1.0 - front_fraction
+		var front_extra := engine_brake_impulse * front_fraction * 0.5
+		var rear_extra := engine_brake_impulse * rear_fraction * 0.5
+		_wheels[0].brake += front_extra
+		_wheels[1].brake += front_extra
+		_wheels[2].brake += rear_extra
+		_wheels[3].brake += rear_extra
 
 
 func _on_powertrain_stalled() -> void:
@@ -251,7 +412,12 @@ func reset_motion() -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	engine_force = 0.0
-	brake = 10.0
+	brake = 0.0
+	if _wheels.size() < 4:
+		brake = 10.0
+	for w in _wheels:
+		w.engine_force = 0.0
+		w.brake = 10.0
 	steering = 0.0
 	_powertrain.forward_speed = 0.0
 
@@ -541,9 +707,10 @@ func _build_visuals() -> void:
 	_driver.set_first_person(cab_camera != null and cab_camera.current)
 
 	# колёса (визуальные)
+	var wheel_r := _effective_wheel_radius_m()
 	var wheel_defs := [
-		Vector3(-TRACK_X, WHEEL_RADIUS, FRONT_Z), Vector3(TRACK_X, WHEEL_RADIUS, FRONT_Z),
-		Vector3(-TRACK_X, WHEEL_RADIUS, REAR_Z), Vector3(TRACK_X, WHEEL_RADIUS, REAR_Z),
+		Vector3(-TRACK_X, wheel_r, FRONT_Z), Vector3(TRACK_X, wheel_r, FRONT_Z),
+		Vector3(-TRACK_X, wheel_r, REAR_Z), Vector3(TRACK_X, wheel_r, REAR_Z),
 	]
 	for i in wheel_defs.size():
 		var pivot := Node3D.new()
@@ -706,6 +873,12 @@ func get_status() -> Dictionary:
 		"oil_temp": _lubrication.oil_temp_c,
 		"oil_level": _lubrication.oil_level_l,
 		"oil_lamp": _lubrication.low_pressure_lamp,
+		"transfer_mode": _powertrain.transfer_mode,
+		"choke": _powertrain.choke_on,
+		"fuel_level": _fuel.fuel_level_l,
+		"fuel_capacity": _fuel.tank_capacity_l,
+		"battery_voltage": _electrical.voltage_v,
+		"battery_percent": _electrical.state_of_charge() * 100.0,
 	}
 
 
@@ -759,6 +932,7 @@ func _refresh_key_visuals() -> void:
 
 func prepare_cold_start() -> void:
 	## Сброс всего в состояние «холодная машина, ключи на торпедо».
+	_state.reset_trip()
 	_powertrain.reset_cold()
 	_lubrication.reset_cold()
 	key_state = 0
@@ -769,11 +943,13 @@ func prepare_cold_start() -> void:
 
 
 func debug_set_running() -> void:
-	## Для отладочных кадров/скриптов: машина уже прогрета и заведена.
+	## Для отладочных кадров/скриптов: машина уже прогрета, заправлена и заведена.
 	key_state = 2
 	_refresh_key_visuals()
 	_powertrain.debug_set_running()
 	_lubrication.debug_set_running()
+	_fuel.reset_full()
+	_electrical.reset_full()
 
 
 func take_keys() -> bool:
@@ -820,6 +996,12 @@ func start_engine() -> bool:
 		return false
 	if key_state < 2:
 		warning.emit("Сначала вставьте ключ в зажигание")
+		return false
+	if not _fuel.has_fuel():
+		warning.emit("Нет топлива")
+		return false
+	if not _electrical.can_crank():
+		warning.emit("Аккумулятор разряжен")
 		return false
 	if gear != 0 and not (controls_enabled and Input.is_action_pressed("clutch")):
 		warning.emit("Выжмите сцепление (Shift), чтобы завестись")
@@ -893,7 +1075,7 @@ func _process(delta: float) -> void:
 	var target_steer_vis := steering if engine_on else 0.0
 	_steer_vis = lerpf(_steer_vis, target_steer_vis, 1.0 - exp(-12.0 * delta))
 	if _wheel_pivots.size() >= 4:
-		_wheel_spin += forward_speed * delta / WHEEL_RADIUS
+		_wheel_spin += forward_speed * delta / _effective_wheel_radius_m()
 		_wheel_pivots[0].rotation.y = _steer_vis
 		_wheel_pivots[1].rotation.y = _steer_vis
 		for sp in _wheel_spins:

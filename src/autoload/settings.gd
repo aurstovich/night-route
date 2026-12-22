@@ -126,6 +126,8 @@ func _register_input() -> void:
 	_add_action("lights", [KEY_F])
 	_add_action("radio", [KEY_Q])
 	_add_action("wipers", [KEY_R])
+	_add_action("transfer_mode", [KEY_T])
+	_add_action("choke", [KEY_X])
 	_add_action("reset_vehicle", [KEY_BACKSPACE])
 	_add_action("pause", [KEY_ESCAPE])
 

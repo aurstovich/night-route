@@ -333,6 +333,12 @@ func _run_debug_plan() -> void:
 	if _shot_plan == "lubetest":
 		await _run_lubetest()
 		return
+	if _shot_plan == "spectest":
+		await _run_spectest()
+		return
+	if _shot_plan == "statetest":
+		await _run_statetest()
+		return
 	if _shot_plan == "quittest":
 		await _frames(20)
 		main_menu.quit_requested.emit()
@@ -1070,6 +1076,279 @@ func _run_lubetest() -> void:
 	ok = ok and dbg and st_ok
 	print("[LUBE-VAN] RESULT ok=", ok)
 	_exit_app(0 if ok else 9)
+
+
+func _run_spectest() -> void:
+	## Проверка подключения VehicleSpec к Van (headless):
+	##  - у Van по умолчанию базовая конфигурация src/vehicle/specs/uaz_3741_base.tres;
+	##  - ресурс доступен через van.spec и van.get_spec(), присвоение null даёт базовую;
+	##  - подмена спецификации на заведомо другую не влияет на физику и поведение Van.
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(10)
+	hud.visible = false
+	var van: Van = world.van
+	var ok := true
+	var base: VehicleSpec = van.spec
+	var base_ok: bool = base != null and base is VehicleSpec \
+		and base.resource_path == "res://src/vehicle/specs/uaz_3741_base.tres" \
+		and van.get_spec() == base \
+		and base.vehicle_model == "УАЗ-3741" and base.engine_model == "УМЗ-4178.10" \
+		and base.gearbox_gear_ratios.size() == 4 and base.drive_modes.size() == 3 \
+		and base.engine_idle_rpm == 800.0 and base.engine_redline_rpm == 4200.0 \
+		and base.engine_torque_curve_rpm.size() == 3 and base.engine_torque_curve_nm.size() == 3 \
+		and is_equal_approx(base.wheel_radius_m, 0.36) and is_equal_approx(base.curb_weight_kg, 1500.0) \
+		and base.transfer_mode_ratios.size() == 3 and base.transfer_front_modes.size() == 2 \
+		and base.get_confidence("engine_model") == VehicleSpec.Confidence.GAMEPLAY_ASSUMPTION
+	print("[SPEC-VAN] default: path=%s model='%s' engine='%s' same_getter=%s" % [base.resource_path if base != null else "<null>", base.vehicle_model if base != null else "", base.engine_model if base != null else "", str(van.get_spec() == base)])
+	ok = ok and base_ok
+	var pt: VanPowertrain = van.get_powertrain()
+	var pt_spec_ok: bool = pt != null and pt.spec == base and pt.get_spec() == base \
+		and pt.get_idle_rpm() == 800.0 and pt.get_redline_rpm() == 4200.0
+	print("[SPEC-VAN] powertrain: spec_same=%s idle=%.0f redline=%.0f" % [str(pt != null and pt.spec == base), pt.get_idle_rpm() if pt != null else 0.0, pt.get_redline_rpm() if pt != null else 0.0])
+	ok = ok and pt_spec_ok
+	# Распределение суммарной тяги по колёсам: 4H — 50/50, 2H — только задние колёса
+	pt.set_transfer_mode("4H")
+	van._apply_drive_to_wheels(4000.0)
+	var dist_4h: bool = absf(van._wheels[0].engine_force + 1000.0) < 0.01 \
+		and absf(van._wheels[1].engine_force + 1000.0) < 0.01 \
+		and absf(van._wheels[2].engine_force + 1000.0) < 0.01 \
+		and absf(van._wheels[3].engine_force + 1000.0) < 0.01 \
+		and van.engine_force == 0.0
+	pt.set_transfer_mode("2H")
+	van._apply_drive_to_wheels(4000.0)
+	var dist_2h: bool = absf(van._wheels[0].engine_force) < 0.001 \
+		and absf(van._wheels[1].engine_force) < 0.001 \
+		and absf(van._wheels[2].engine_force + 2000.0) < 0.01 \
+		and absf(van._wheels[3].engine_force + 2000.0) < 0.01 \
+		and van.engine_force == 0.0
+	pt.set_transfer_mode("4H")
+	van._apply_drive_to_wheels(0.0)
+	var dist_ok: bool = dist_4h and dist_2h
+	print("[SPEC-VAN] drive_split: 4H=%s 2H=%s" % [str(dist_4h), str(dist_2h)])
+	ok = ok and dist_ok
+	# Распределение тормозов по осям через VehicleWheel3D.brake
+	pt.brake_front_force = 44.0
+	pt.brake_rear_force = 22.0
+	van._apply_brakes_to_wheels()
+	var brake_split_ok: bool = absf(van._wheels[0].brake - 44.0) < 0.01 \
+		and absf(van._wheels[1].brake - 44.0) < 0.01 \
+		and absf(van._wheels[2].brake - 22.0) < 0.01 \
+		and absf(van._wheels[3].brake - 22.0) < 0.01 \
+		and van.brake == 0.0
+	pt.brake_front_force = 0.0
+	pt.brake_rear_force = 0.0
+	van._apply_brakes_to_wheels()
+	print("[SPEC-VAN] brake_split: %s" % str(brake_split_ok))
+	ok = ok and brake_split_ok
+	# null → базовая конфигурация
+	van.spec = null
+	var fallback_ok: bool = van.spec == base and van.get_spec() == base \
+		and pt.spec == base and pt.get_idle_rpm() == 800.0 and pt.get_redline_rpm() == 4200.0
+	van.spec = base
+	print("[SPEC-VAN] fallback_null=%s" % str(fallback_ok))
+	ok = ok and fallback_ok
+	# Подмена спецификации на заведомо другую не должна менять физику и поведение
+	var custom := VehicleSpec.new()
+	custom.resource_name = "Проверка независимости"
+	custom.vehicle_model = "Несуществующая модель"
+	custom.engine_power_hp = 999.0
+	custom.engine_torque_nm = 999.0
+	custom.curb_weight_kg = 5000.0
+	custom.engine_idle_rpm = 950.0
+	custom.engine_redline_rpm = 5000.0
+	custom.set_confidence("engine_idle_rpm", VehicleSpec.Confidence.GAMEPLAY_ASSUMPTION)
+	custom.set_confidence("engine_redline_rpm", VehicleSpec.Confidence.GAMEPLAY_ASSUMPTION)
+	custom.gearbox_forward_gears = 2
+	custom.gearbox_gear_ratios = PackedFloat32Array([9.0, 8.0])
+	custom.transfer_ratios = PackedFloat32Array([7.0, 6.0])
+	custom.front_final_drive_ratio = 12.0
+	custom.rear_final_drive_ratio = 12.0
+	custom.brake_circuits = 7
+	van.spec = custom
+	var custom_pt_ok: bool = pt.spec == custom and pt.get_idle_rpm() == 950.0 and pt.get_redline_rpm() == 5000.0
+	print("[SPEC-VAN] powertrain_custom: spec_same=%s idle=%.0f redline=%.0f" % [str(pt.spec == custom), pt.get_idle_rpm(), pt.get_redline_rpm()])
+	ok = ok and custom_pt_ok
+	# Для проверки неизменности физики в custom остаются только неиспользуемые поля:
+	# известные idle/redline снимаем, чтобы действовал fallback, как у базовой конфигурации.
+	custom.set_confidence("engine_idle_rpm", VehicleSpec.Confidence.UNKNOWN)
+	custom.set_confidence("engine_redline_rpm", VehicleSpec.Confidence.UNKNOWN)
+	van.spec = base
+	var a: Dictionary = await _spec_drive_probe(van, base)
+	var b: Dictionary = await _spec_drive_probe(van, custom)
+	var invariant: bool = a["gear"] == b["gear"] and a["mass"] == b["mass"] and a["wheel_r"] == b["wheel_r"] \
+		and a["spec_is_custom"] == false and b["spec_is_custom"] == true \
+		and absf(a["speed"] - b["speed"]) < 0.001 and absf(a["rpm"] - b["rpm"]) < 0.001 \
+		and (a["pos"] as Vector3).distance_to(b["pos"] as Vector3) < 0.001 \
+		and absf(a["oil"] - b["oil"]) < 0.001 and absf(a["temp"] - b["temp"]) < 0.001
+	print("[SPEC-VAN] probe: base(speed=%.3f rpm=%.2f pos=%s oil=%.3f) custom(speed=%.3f rpm=%.2f pos=%s oil=%.3f) invariant=%s" % [a["speed"], a["rpm"], str(a["pos"]), a["oil"], b["speed"], b["rpm"], str(b["pos"]), b["oil"], str(invariant)])
+	ok = ok and invariant
+	van.spec = base
+	print("[SPEC-VAN] RESULT ok=", ok)
+	_exit_app(0 if ok else 10)
+
+
+func _spec_drive_probe(van: Van, spec: VehicleSpec) -> Dictionary:
+	## Короткий одинаковый заезд с заданной спецификацией: возвращает срез состояния.
+	van.spec = spec
+	world.debug_teleport_run(520.0, 0.9, 1)
+	van.prepare_cold_start()
+	van.debug_set_running()
+	van.controls_enabled = true
+	Input.action_press("clutch", 1.0)
+	await _frames(2)
+	van.shift_to(1)
+	await _frames(2)
+	Input.action_press("accel", 0.6)
+	await _frames(2)
+	Input.action_release("clutch")
+	await _frames(90)
+	var res := {
+		"speed": van.speed_kmh,
+		"rpm": van.rpm,
+		"pos": van.global_position,
+		"oil": van.oil_pressure_bar,
+		"temp": van.oil_temp_c,
+		"gear": van.gear,
+		"mass": van.mass,
+		"wheel_r": van._wheels[0].wheel_radius if van._wheels.size() > 0 else 0.0,
+		"spec_is_custom": van.spec == spec and van.spec != Van.DEFAULT_SPEC,
+	}
+	Input.action_release("accel")
+	Input.action_release("clutch")
+	Input.action_release("brake")
+	await _frames(2)
+	return res
+
+
+func _run_statetest() -> void:
+	## Проверка связки VehicleState с Van (headless):
+	##  - у Van один экземпляр VehicleState, get_state() возвращает его же;
+	##  - state.spec — тот же VehicleSpec, что van.spec, и синхронизируется при смене;
+	##  - Van.odometer — совместимый фасад к state.odometer_m;
+	##  - prepare_cold_start() вызывает reset_trip() и не сбрасывает пробег;
+	##  - reset_new_vehicle()/reset_trip()/from_dict() состояния не трогают
+	##    VanPowertrain и VanLubrication.
+	main_menu.visible = false
+	main_menu.start_requested.emit()
+	await _frames(10)
+	hud.visible = false
+	var van: Van = world.van
+	var st: VehicleState = van.get_state()
+	var base: VehicleSpec = van.spec
+	var ok := true
+	var same_ok: bool = st != null and st is VehicleState and st == van.get_state() \
+		and st.spec == van.spec and st.spec == van.get_spec()
+	print("[STATE-VAN] same: state=%s same_spec=%s" % [str(st == van.get_state()), str(st != null and st.spec == van.spec)])
+	ok = ok and same_ok
+	# смена спецификации обновляет ссылку в том же экземпляре состояния
+	var custom := VehicleSpec.new()
+	custom.vehicle_model = "Проверка состояния"
+	van.spec = custom
+	var spec_ok: bool = st.spec == custom and van.get_spec() == custom
+	van.spec = null
+	spec_ok = spec_ok and st.spec == base and van.spec == base
+	van.spec = base
+	spec_ok = spec_ok and st.spec == base
+	print("[STATE-VAN] spec_sync: %s" % str(spec_ok))
+	ok = ok and spec_ok
+	# Van.odometer — фасад к state.odometer_m; prepare_cold_start не сбрасывает пробег
+	st.odometer_m = 500.0
+	var odo_ok: bool = van.odometer == 500.0
+	van.odometer = 650.0
+	odo_ok = odo_ok and st.odometer_m == 650.0
+	van.prepare_cold_start()
+	odo_ok = odo_ok and van.odometer == 650.0 and st.odometer_m == 650.0 \
+		and not van.engine_on and van.key_state == 0
+	print("[STATE-VAN] odometer/cold_start: odo=%.1f engine_on=%s key=%d" % [van.odometer, str(van.engine_on), van.key_state])
+	ok = ok and odo_ok
+	# «грязные» подсистемы: операции состояния не должны их менять
+	van.debug_set_running()
+	van.oil_level_l = 3.25
+	van.oil_leak_rate = 0.004
+	var lub: VanLubrication = van.get_lubrication()
+	lub.condition = 0.42
+	lub.oil_temp_c = 67.5
+	lub.oil_pressure_bar = 2.25
+	var before_status: Dictionary = van.get_status()
+	var before_level: float = van.oil_level_l
+	var before_leak: float = van.oil_leak_rate
+	var before_cond: float = lub.condition
+	var before_temp: float = lub.oil_temp_c
+	var before_pressure: float = lub.oil_pressure_bar
+	var before_lub_state: int = lub.state
+	st.reset_trip()
+	st.reset_new_vehicle()
+	var reset_ok: bool = van.odometer == 0.0
+	var load_ok: bool = st.from_dict({"version": 1, "odometer_m": 12.0})
+	var bad_ok: bool = not st.from_dict({"version": 99, "odometer_m": 1.0})
+	var after_status: Dictionary = van.get_status()
+	var status_same := true
+	for key in before_status.keys():
+		if after_status.get(key) != before_status[key]:
+			status_same = false
+	var untouched: bool = status_same and van.oil_level_l == before_level and van.oil_leak_rate == before_leak \
+		and is_equal_approx(lub.condition, before_cond) and is_equal_approx(lub.oil_temp_c, before_temp) \
+		and is_equal_approx(lub.oil_pressure_bar, before_pressure) and lub.state == before_lub_state
+	print("[STATE-VAN] untouched: status=%s oil=%.2f leak=%.3f cond=%.2f state_odo=%.1f" % [str(untouched), lub.oil_level_l, lub.leak_rate_l_per_s, lub.condition, st.odometer_m])
+	ok = ok and reset_ok and load_ok and bad_ok and untouched and st.odometer_m == 12.0
+	# prepare_cold_start() по-прежнему сбрасывает подсистемы как раньше
+	van.prepare_cold_start()
+	var cold_ok: bool = not van.engine_on and van.oil_level_l == VanLubrication.OIL_CAPACITY_L \
+		and van.oil_leak_rate == 0.0 and is_equal_approx(lub.condition, 1.0) \
+		and van.oil_pressure_bar == 0.0 and van.key_state == 0 \
+		and van.odometer == 12.0 and st.odometer_m == 12.0
+	print("[STATE-VAN] cold_start_subsystems: engine_on=%s oil=%.2f leak=%.3f cond=%.2f odo=%.1f" % [str(van.engine_on), lub.oil_level_l, lub.leak_rate_l_per_s, lub.condition, van.odometer])
+	ok = ok and cold_ok
+	# Этап 9: топливо, электрика, подсос, раздатка, HUD и блокировка пуска
+	var fuel: VanFuel = van.get_fuel()
+	var el: VanElectrical = van.get_electrical()
+	var st9: Dictionary = van.get_status()
+	var systems_ok: bool = fuel != null and el != null \
+		and is_equal_approx(fuel.tank_capacity_l, 42.0) and is_equal_approx(el.battery_capacity_ah, 60.0) \
+		and st9.has("transfer_mode") and st9.has("choke") and st9.has("fuel_level") \
+		and st9.has("battery_voltage") and st9.has("battery_percent")
+	van.get_powertrain().set_transfer_mode("4H")
+	var modes_ok: bool = van.cycle_transfer_mode() and van.transfer_mode == "4L" \
+		and van.cycle_transfer_mode() and van.transfer_mode == "2H" \
+		and van.cycle_transfer_mode() and van.transfer_mode == "4H"
+	var choke_off0: bool = not van.choke_on
+	var choke1: bool = van.toggle_choke() and van.choke_on
+	var choke2: bool = not van.toggle_choke() and not van.choke_on
+	van.prepare_cold_start()
+	van.take_keys()
+	van.insert_key()
+	fuel.set_level(0.0)
+	var no_fuel_block: bool = not van.start_engine()
+	fuel.reset_full()
+	el.battery_charge_ah = 0.0
+	var low_batt_block: bool = not van.start_engine()
+	el.reset_full()
+	var start_ok: bool = van.start_engine() and van.is_starting()
+	van.stop_engine()
+	# Ввод через InteractionController: T — раздатка, X — подсос
+	van.reset_motion()
+	van.get_powertrain().set_transfer_mode("4H")
+	var ev_t := InputEventAction.new()
+	ev_t.action = "transfer_mode"
+	ev_t.pressed = true
+	var input_ok: bool = world.handle_action_input(ev_t) and van.transfer_mode == "4L"
+	van.get_powertrain().set_transfer_mode("4H")
+	var ev_x := InputEventAction.new()
+	ev_x.action = "choke"
+	ev_x.pressed = true
+	input_ok = input_ok and world.handle_action_input(ev_x) and van.choke_on
+	van.toggle_choke()
+	hud.set_vehicle_status(van.get_status())
+	var hud9_ok: bool = hud._status_transfer.text.contains("4H") \
+		and hud._status_supply.text.contains("ТОПЛИВО") and hud._status_supply.text.contains("АКБ")
+	hud.hide_vehicle_status()
+	var stage9_ok: bool = systems_ok and modes_ok and choke_off0 and choke1 and choke2 \
+		and no_fuel_block and low_batt_block and start_ok and input_ok and hud9_ok
+	print("[STATE-VAN] stage9: systems=%s modes=%s choke=%s no_fuel=%s low_batt=%s start=%s input=%s hud=%s" % [str(systems_ok), str(modes_ok), str(choke1 and choke2), str(no_fuel_block), str(low_batt_block), str(start_ok), str(input_ok), str(hud9_ok)])
+	ok = ok and stage9_ok
+	print("[STATE-VAN] RESULT ok=", ok)
+	_exit_app(0 if ok else 11)
 
 
 func _run_foot_shots(dir: String) -> void:

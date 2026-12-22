@@ -14,6 +14,8 @@ var _status_panel: PanelContainer
 var _status_gear: Label
 var _status_clutch: Label
 var _status_engine: Label
+var _status_transfer: Label
+var _status_supply: Label
 var _warn_label: Label
 
 var _warn_timer := 0.0
@@ -107,7 +109,7 @@ func _build() -> void:
 	_tutorial_panel.offset_left = 48.0
 	_tutorial_panel.offset_right = 1160.0
 	_tutorial_panel.offset_top = 36.0
-	_tutorial_panel.offset_bottom = 288.0
+	_tutorial_panel.offset_bottom = 330.0
 	_tutorial_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.015, 0.022, 0.035, 0.62), Color(0.42, 0.36, 0.28, 0.45), 1, 20))
 	add_child(_tutorial_panel)
 	var tvb := VBoxContainer.new()
@@ -118,6 +120,7 @@ func _build() -> void:
 		"W / S — газ и тормоз     A / D — руль     Пробел — ручник     Backspace — вернуть на дорогу",
 		"E — взять ключи · вставить в замок · завести · заглушить     F — свет     Q — радио     R — дворники",
 		"Shift — сцепление (зажать)     1 – 4 — передачи     Z — задний ход     N — нейтраль",
+		"T — раздатка 2H/4H/4L (на остановленном фургоне)     X — подсос карбюратора",
 		"C — выйти из машины (когда фургон остановлен)     E у двери — сесть за руль",
 		"Зимой двигатель заводится не сразу — прогрейте его, прежде чем ехать",
 	]:
@@ -159,7 +162,7 @@ func _build() -> void:
 	_status_panel.offset_left = -560.0
 	_status_panel.offset_right = -36.0
 	_status_panel.offset_top = 118.0
-	_status_panel.offset_bottom = 280.0
+	_status_panel.offset_bottom = 392.0
 	_status_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.012, 0.018, 0.03, 0.62), Color(0.42, 0.34, 0.24, 0.45), 1, 16))
 	add_child(_status_panel)
 	var svb := VBoxContainer.new()
@@ -172,6 +175,10 @@ func _build() -> void:
 	svb.add_child(_status_clutch)
 	_status_engine = UiKit.label("ДВИГАТЕЛЬ  заглушен", 21, Color(0.78, 0.80, 0.82))
 	svb.add_child(_status_engine)
+	_status_transfer = UiKit.label("РАЗДАТКА  4H    ПОДСОС  выкл", 21, Color(0.72, 0.74, 0.76))
+	svb.add_child(_status_transfer)
+	_status_supply = UiKit.label("ТОПЛИВО  —    АКБ  —", 21, Color(0.72, 0.74, 0.76))
+	svb.add_child(_status_supply)
 	_status_panel.visible = false
 
 	# --- предупреждение по центру над подсказкой
@@ -283,6 +290,18 @@ func set_vehicle_status(st: Dictionary) -> void:
 	else:
 		_status_engine.text = "ДВИГАТЕЛЬ  прогрет"
 		_status_engine.add_theme_color_override("font_color", Color(0.68, 0.88, 0.62))
+	# Раздатка, подсос, топливо и АКБ
+	var tm: String = str(st.get("transfer_mode", "4H"))
+	var ch: bool = bool(st.get("choke", false))
+	_status_transfer.text = "РАЗДАТКА  %s    ПОДСОС  %s" % [tm, "вкл" if ch else "выкл"]
+	_status_transfer.add_theme_color_override("font_color", UiKit.AMBER if ch else Color(0.72, 0.74, 0.76))
+	var fl: float = float(st.get("fuel_level", 0.0))
+	var fc: float = float(st.get("fuel_capacity", 0.0))
+	var bv: float = float(st.get("battery_voltage", 0.0))
+	var bp: int = int(round(float(st.get("battery_percent", 0.0))))
+	_status_supply.text = "ТОПЛИВО  %.1f / %.0f л    АКБ  %.1f В (%d%%)" % [fl, fc, bv, bp]
+	var supply_warn: bool = (fc > 0.0 and fl < fc * 0.15) or bp < 30
+	_status_supply.add_theme_color_override("font_color", UiKit.AMBER if supply_warn else Color(0.72, 0.74, 0.76))
 
 
 func show_subtitle(speaker: String, text: String, duration: float) -> void:

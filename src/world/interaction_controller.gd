@@ -67,6 +67,17 @@ func handle_action_input(event: InputEvent) -> bool:
 		if van.engine_on:
 			van.toggle_wipers()
 		return true
+	elif event.is_action_pressed("transfer_mode"):
+		if van.controls_enabled:
+			if van.linear_velocity.length() > 0.8 or absf(van.forward_speed) > 0.8:
+				van.warning.emit("Остановитесь, чтобы переключить раздатку")
+			else:
+				van.cycle_transfer_mode()
+		return true
+	elif event.is_action_pressed("choke"):
+		if van.controls_enabled:
+			van.toggle_choke()
+		return true
 	elif event.is_action_pressed("reset_vehicle"):
 		world._reset_van_from_stuck()
 		return true
